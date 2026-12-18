@@ -240,9 +240,8 @@ function trimLeadingContinuationUtf8(bytes: Uint8Array): Uint8Array {
  * Bytes, not characters: caps and `omittedBytes` are byte counts for process/
  * body safety. Chunks that straddle a codepoint are handled — {@link finish}
  * trims a partial codepoint at each cut so the returned text never introduces a
- * replacement char at the boundary. The retainer holds at most
- * `prefixCap + tailBytes + one chunk` in memory (old suffix chunks are dropped
- * as they slide out), so a large stream does not accumulate unbounded.
+ * replacement char at the boundary. The retained byte windows own their storage.
+ * Callers may reuse their input buffers as soon as push returns.
  */
 export class TextRetainer {
   private readonly prefixCap: number
@@ -293,29 +292,20 @@ export class TextRetainer {
     const room = this.prefixCap - this.prefixHeld
     const take = Math.max(0, Math.min(room, bytes.length))
     if (take > 0) {
-      this.prefixChunks.push(bytes.subarray(0, take))
+      this.prefixChunks.push(new Uint8Array(bytes.subarray(0, take)))
       this.prefixHeld += take
     }
 
-    // Suffix: append the whole chunk, then drop whole leading chunks that have
-    // fully slid out of the last `suffixCap` bytes (bounded memory).
-    if (this.suffixCap > 0) {
-      this.suffixChunks.push(bytes)
-      this.suffixHeld += bytes.length
+    if (this.suffixCap > 0 && bytes.length > 0) {
+      const tail = new Uint8Array(bytes.subarray(Math.max(0, bytes.length - this.suffixCap)))
+      this.suffixChunks.push(tail)
+      this.suffixHeld += tail.length
       let head = this.suffixChunks[0]
       while (head !== undefined && this.suffixHeld - head.length >= this.suffixCap) {
         this.suffixChunks.shift()
         this.suffixHeld -= head.length
         head = this.suffixChunks[0]
       }
-      // The head chunk can still hold leading bytes beyond the last `suffixCap`
-      // — a single chunk LARGER than the window is retained whole by the loop
-      // above (dropping the only chunk would leave < cap). Trim those leading
-      // bytes so the accumulator (and finish()'s concat) stays bounded by
-      // `suffixCap` instead of allocating/copying the full chunk again;
-      // finish() only ever reads the last `suffixLen ≤ suffixCap` bytes, so this
-      // drops nothing it would return. (head.length > excess by the loop
-      // invariant `suffixHeld - head.length < suffixCap`, so the slice is non-empty.)
       if (head !== undefined && this.suffixHeld > this.suffixCap) {
         const excess = this.suffixHeld - this.suffixCap
         this.suffixChunks[0] = head.subarray(excess)
