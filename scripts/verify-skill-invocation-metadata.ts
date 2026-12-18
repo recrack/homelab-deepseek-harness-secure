@@ -3,8 +3,9 @@
  * @module scripts/verify-skill-invocation-metadata
  */
 
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, statSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
 import { load } from 'js-yaml'
 
 const ROOT = resolve(import.meta.dirname, '..')
@@ -27,12 +28,52 @@ function parseSkillFrontmatter(source: string): Record<string, unknown> {
   return metadata
 }
 
-/** Find repository skill directories that carry Codex product metadata. */
+/** Git materializes links as files containing their target when core.symlinks is false. */
+function isGitLinkPlaceholder(root: string, alias: string, target: string): boolean {
+  const path = resolve(root, alias)
+  const file = lstatSync(path, { throwIfNoEntry: false })
+  if (!file?.isFile() || file.size !== Buffer.byteLength(target) || readFileSync(path, 'utf8') !== target) return false
+  const args = ['-C', root]
+  const indexed = execFileSync('git', [...args, 'ls-files', '--stage', '--', alias], { encoding: 'utf8' })
+  if (!indexed.startsWith('120000 ')) return false
+  return execFileSync('git', [...args, 'config', '--default', 'true', '--bool', 'core.symlinks'], { encoding: 'utf8' }).trim() === 'false'
+}
+
+/**
+ * Report missing, split or redirected instruction and skill sources across the two loaders.
+ * @param root - repository root containing the canonical files and their aliases.
+ * @returns diagnostics for aliases which no longer reach their canonical source.
+ */
+export function collectAgentAliasViolations(root: string): string[] {
+  const aliases = {
+    'CLAUDE.md': 'AGENTS.md',
+    'packages/CLAUDE.md': 'AGENTS.md',
+    'vendor/CLAUDE.md': 'AGENTS.md',
+    '.agents/notes/implemented/CLAUDE.md': 'AGENTS.md',
+    '.claude/skills': '../.agents/skills',
+  }
+  return Object.entries(aliases).flatMap(([alias, target]) => {
+    const path = resolve(root, alias)
+    const link = lstatSync(path, { throwIfNoEntry: false })
+    const matched = link?.isSymbolicLink()
+      ? readlinkSync(path).replaceAll('\\', '/') === target
+      : isGitLinkPlaceholder(root, alias, target)
+    if (matched) {
+      const source = statSync(resolve(dirname(path), target), { throwIfNoEntry: false })
+      if (alias === '.claude/skills' ? source?.isDirectory() : source?.isFile()) return []
+    }
+    return [`${alias} must link to ${target}`]
+  })
+}
+
+/** Find loadable skills and orphaned product metadata directories. */
 function skillDirectories(root: string): string[] {
   const skillsRoot = resolve(root, '.agents/skills')
   if (!existsSync(skillsRoot)) return []
   return readdirSync(skillsRoot, { withFileTypes: true })
-    .filter(entry => entry.isDirectory() && existsSync(resolve(skillsRoot, entry.name, 'agents/openai.yaml')))
+    .filter(entry => entry.isDirectory()
+      && (existsSync(resolve(skillsRoot, entry.name, 'SKILL.md'))
+        || existsSync(resolve(skillsRoot, entry.name, 'agents/openai.yaml'))))
     .map(entry => entry.name)
     .sort()
 }
@@ -55,7 +96,7 @@ export function collectSkillInvocationMetadataViolations(root: string): string[]
     }
 
     let frontmatter: Record<string, unknown>
-    let openai: Record<string, unknown>
+    let openai: Record<string, unknown> = {}
     try {
       frontmatter = parseSkillFrontmatter(readFileSync(skillFile, 'utf8'))
     }
@@ -63,14 +104,16 @@ export function collectSkillInvocationMetadataViolations(root: string): string[]
       violations.push(`${relativeRoot}/SKILL.md: ${error instanceof Error ? error.message : String(error)}`)
       continue
     }
-    try {
-      const parsed = asRecord(load(readFileSync(openaiFile, 'utf8')))
-      if (parsed === undefined) throw new Error('agents/openai.yaml must be a YAML object')
-      openai = parsed
-    }
-    catch (error) {
-      violations.push(`${relativeRoot}/agents/openai.yaml: ${error instanceof Error ? error.message : String(error)}`)
-      continue
+    if (existsSync(openaiFile)) {
+      try {
+        const parsed = asRecord(load(readFileSync(openaiFile, 'utf8')))
+        if (parsed === undefined) throw new Error('agents/openai.yaml must be a YAML object')
+        openai = parsed
+      }
+      catch (error) {
+        violations.push(`${relativeRoot}/agents/openai.yaml: ${error instanceof Error ? error.message : String(error)}`)
+        continue
+      }
     }
 
     const disableModelInvocation = frontmatter['disable-model-invocation']
@@ -109,7 +152,7 @@ export function collectSkillInvocationMetadataViolations(root: string): string[]
 
 if (process.argv[1] && import.meta.filename === resolve(process.argv[1])) {
   const skills = skillDirectories(ROOT)
-  const violations = collectSkillInvocationMetadataViolations(ROOT)
+  const violations = [...collectAgentAliasViolations(ROOT), ...collectSkillInvocationMetadataViolations(ROOT)]
   if (violations.length > 0) {
     process.stderr.write('verify-skill-invocation-metadata: violations found:\n')
     for (const violation of violations) process.stderr.write(`  ${violation}\n`)
@@ -117,6 +160,6 @@ if (process.argv[1] && import.meta.filename === resolve(process.argv[1])) {
   }
 
   process.stdout.write(
-    `verify-skill-invocation-metadata: ${String(skills.length)} cross-product skill policy pair(s) aligned.\n`,
+    `verify-skill-invocation-metadata: ${String(skills.length)} skill(s) checked; instruction aliases and invocation policies aligned.\n`,
   )
 }
