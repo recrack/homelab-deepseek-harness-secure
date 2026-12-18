@@ -1,6 +1,6 @@
 # UI spacing and grouping
 
-Apply within the [UI development loop](../SKILL.md#required-review-loop). Distance should explain which text, input and action belong together.
+Distance should explain which text, input and action belong together.
 
 ### Identify the group before choosing the gap
 

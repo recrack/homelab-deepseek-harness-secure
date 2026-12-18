@@ -9,6 +9,7 @@
 import { readFileSync } from 'node:fs'
 import { relative, resolve } from 'node:path'
 import type { Nodes } from 'mdast'
+import { markdownFinalNewlineViolations } from './markdown-final-newline.ts'
 import { parseMarkdown, visitMarkdown } from './markdown.ts'
 import { isArchivedAgentNotePath, uniqueRepoFiles } from './repo-files.ts'
 
@@ -74,12 +75,14 @@ const files = uniqueRepoFiles(root, PATTERNS, isArchivedAgentNotePath)
 const all = files.flatMap(file => findViolations(file.abs))
 const checked = files.length
 
-if (all.length === 0) {
+const wrongEndings = markdownFinalNewlineViolations(root)
+if (all.length === 0 && wrongEndings.length === 0) {
   console.log(`verify-md-wrap: ${checked} file(s) checked, no hard-wrapped prose paragraphs.`)
   process.exit(0)
 }
 
-console.error('verify-md-wrap: hard-wrapped prose paragraphs found (write one physical line per paragraph):')
+for (const file of wrongEndings) console.error(`${file}: expected exactly one final newline`)
+if (all.length) console.error('verify-md-wrap: hard-wrapped prose paragraphs found (write one physical line per paragraph):')
 for (const v of all) {
   console.error(`  ${v.file}:${v.line}  ${v.text.slice(0, 80)}${v.text.length > 80 ? '…' : ''}`)
 }

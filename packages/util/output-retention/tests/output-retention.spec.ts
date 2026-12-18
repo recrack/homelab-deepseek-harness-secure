@@ -260,6 +260,18 @@ describe('TextRetainer — UTF-8 boundary handling', () => {
     expect(result.truncated).toBe(true)
   })
 
+  it('snapshots both retained windows before the caller reuses a Buffer view', () => {
+    const r = new TextRetainer({ kind: 'headTail', headBytes: 2, tailBytes: 2 })
+    const view = Buffer.from('xabcdefy').subarray(1, 7)
+    r.push(view)
+    view.fill(0)
+    expect(r.finish()).toEqual({ text: 'abef', truncated: true, omittedBytes: { kind: 'exact', count: 2 } })
+    view.write('xy')
+    r.push(view.subarray(0, 2))
+    view.fill(0)
+    expect(r.finish()).toEqual({ text: 'abxy', truncated: true, omittedBytes: { kind: 'exact', count: 4 } })
+  })
+
   it('accepts a raw Uint8Array chunk', () => {
     const r = new TextRetainer({ kind: 'head', maxBytes: 2 })
     r.push(utf8('xy'))
