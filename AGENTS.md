@@ -127,3 +127,7 @@ Docs accompany every code change: update affected README and JSDoc contracts tog
 ## Vendoring policy
 
 `vendor/` packages are pinned source copies (manifest with upstream SHAs in [vendor/README.md](vendor/README.md)). Update via the sync procedure there; re-apply or retire the logged local modifications; rerun `pnpm run test && pnpm run build`.
+
+## Homelab deployment
+
+Homelab offline plugins use the [integration skill](https://github.com/recrack/homelab-dsh-plugins/blob/master/.agents/skills/homelab-dsh-plugin-integration/SKILL.md).

@@ -8,6 +8,10 @@ It is built on an **everything-is-a-plugin** architecture and powered by [Cordis
 
 Documentation: [https://deepseek-harness.github.io/deepseek-harness/](https://deepseek-harness.github.io/deepseek-harness/)
 
+## Homelab deployment
+
+This fork pairs DSH 0.4.0-alpha.1 with local model access and approved web research. See the [offline guide](deploy/offline/README.md), [Korean guide](deploy/offline/README.ko.md) and [plugin catalog](https://github.com/recrack/homelab-dsh-plugins).
+
 ## Developer preview
 
 DeepSeek Harness is in _developer preview_ and iterating rapidly. **THERE WILL BE COMPATIBILITY-BREAKING CHANGES.**

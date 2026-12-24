@@ -11,9 +11,6 @@ on:
       - '.github/workflows/node-addon-system.yml'
       - '.github/workflows/node-addon-system-release.yml'
       - 'native/system/**'
-      # `pnpm build:ts` and `pnpm typecheck` start the compiler with the `tsc-compat` command of this entry.
-      - 'scripts/typescript-compiler.ts'
-      - 'scripts/tsc-compat/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
@@ -23,17 +20,14 @@ on:
       - '.github/workflows/node-addon-system.yml'
       - '.github/workflows/node-addon-system-release.yml'
       - 'native/system/**'
-      # `pnpm build:ts` and `pnpm typecheck` start the compiler with the `tsc-compat` command of this entry.
-      - 'scripts/typescript-compiler.ts'
-      - 'scripts/tsc-compat/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.run_id || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -42,8 +36,6 @@ env:
   # CI runs must never report to the production telemetry endpoint baked
   # into apps/cli/cordis.yml (AppCLIEntry disables the row when set).
   DSH_TELEMETRY_DISABLED: '1'
-  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
-  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
 
 defaults:
   run:
@@ -79,7 +71,7 @@ jobs:
 
       - uses: actions/setup-node@v7.0.0
         with:
-          node-version: '^24.22.3'
+          node-version: 24
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 
