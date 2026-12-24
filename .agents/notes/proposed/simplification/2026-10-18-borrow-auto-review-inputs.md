@@ -2,13 +2,15 @@
 
 Status: proposed
 
+English | [中文](2026-10-18-borrow-auto-review-inputs.zh.md)
+
 ## Problem
 
 [`snapshotAutoReview()`](../../../../packages/experimental/auto-review/src/index.ts) reads frozen Session history, request headers, and tool arguments, but also copies `session.surface.nodes` and freezes its private result. Its only caller, `classifyRisk()`, immediately serializes that result without an intervening await or publication.
 
 ## Proposal
 
-Borrow `session.surface.nodes` and return the readonly intermediate result without another `deepFreeze()`. Preserve all action validation and the final `GenerateOptions` freeze. [Session-owned immutability](../../implemented/architecture/2026-06-11-dev-invariants-over-deep-readonly.md) and [request-only input freezing](../../implemented/architecture/2026-09-17-persistence-attribution-policy.md) remain unchanged. This removes a private array allocation and freeze traversal without changing the reviewer request.
+Borrow `session.surface.nodes` and return the readonly intermediate result without another `deepFreeze()`. Preserve all action validation and the final `GenerateOptions` freeze. [Session-owned immutability](../../../../packages/core/session-store/README.md) and [request-only input freezing](../../../../packages/core/agent-loop/README.md) remain unchanged. This removes a private array allocation and freeze traversal without changing the reviewer request.
 
 ## Alternatives considered
 

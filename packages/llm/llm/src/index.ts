@@ -30,13 +30,13 @@ import type {
 import { freezeMessage } from './message.ts'
 import { resolveRetryPolicy } from './retry-policy.ts'
 import type { ResolvedRetryPolicy } from './retry-policy.ts'
-import type { ProviderRequestId } from './brand.ts'
+import type { ProviderRequestId, ProviderTraceId } from './brand.ts'
 import { callConfigEquals } from './call-config.ts'
 import type { ConfigureCall, LlmCallConfig, LlmCallConfigAdapterDefaults } from './call-config.ts'
-import { HarnessError, INVALID_CREDENTIAL_CODE } from './error.ts'
+import { fitOutputCap } from './output-cap.ts'
+import { HarnessError } from './error.ts'
 import type { BuiltinLlmFailureCode } from './error.ts'
 import { normalizeLlmFailure } from './adapter-failure.ts'
-import { normalizeApiKey } from './api-key.ts'
 import {
   contentHasFile, contentHasImage, fileHandleText, projectFilesToText, projectImagesForTextModel, projectToolUpdates,
 } from './content.ts'
@@ -45,11 +45,14 @@ import type { FileAttachmentRef, ImageAttachmentRef, ImageRequestTarget } from '
 export * from './attribution.ts'
 export * from './brand.ts'
 export * from './error.ts'
-export * from './api-key.ts'
 export type * from './types.ts'
 export * from './content.ts'
 export * from './assistant-stream.ts'
-export * from './message.ts'
+export type * from './message.ts'
+export {
+  CONTEXT_SUMMARY_MAX_CHARS, boundContextSummary, createAssistantMessage, createDeveloperMessage, createMessage,
+  createSystemMessage, createToolResultMessage, createUserMessage, freezeMessage,
+} from './message.ts'
 export * from './retry-policy.ts'
 export { BlockAssembler } from './assembler.ts'
 export { callConfigEquals, isAgentLoopRequest, markAgentLoopRequest } from './call-config.ts'
@@ -86,6 +89,8 @@ export interface LlmErrorOptions extends ErrorOptions {
   providerRetryAfterMs?: number
   /** Non-empty opaque provider request id. */
   requestId?: ProviderRequestId
+  /** Non-empty opaque provider trace id. */
+  traceId?: ProviderTraceId
   /** Positive count of additional oldest retained image occurrences to offload; only with `IMAGE_OFFLOAD_REQUIRED`. */
   offloadImages?: number
 }
@@ -121,6 +126,10 @@ export class LlmError extends HarnessError {
       && (typeof options.requestId !== 'string' || options.requestId.length === 0)) {
       throw new Error('LlmError requestId must be a non-empty string')
     }
+    if (options?.traceId !== undefined
+      && (typeof options.traceId !== 'string' || options.traceId.length === 0)) {
+      throw /* plain-error: LlmError construction invariant check. */ new Error('LlmError traceId must be a non-empty string')
+    }
     super(message, code, options)
     this.name = 'LlmError'
     this.failure = Object.freeze({
@@ -129,6 +138,7 @@ export class LlmError extends HarnessError {
       ...options?.status === undefined ? {} : { status: options.status },
       ...options?.providerRetryAfterMs === undefined ? {} : { providerRetryAfterMs: options.providerRetryAfterMs },
       ...options?.requestId === undefined ? {} : { requestId: options.requestId },
+      ...options?.traceId === undefined ? {} : { traceId: options.traceId },
       ...options?.offloadImages === undefined ? {} : { offloadImages: options.offloadImages },
     })
   }
@@ -143,41 +153,6 @@ export class LlmError extends HarnessError {
     // The constructor validates the code at runtime; the built-in type constrains only codes raised here.
     return new LlmError(failure.message, failure.code as BuiltinLlmFailureCode, { ...failure, ...options })
   }
-}
-
-/**
- * Accept one supplied credential, or refuse it as unusable.
- *
- * A stored key arrives from the credentials seam, a `.env` line, or a shell
- * export, all of which pick up surrounding whitespace, so trimming is silent.
- * Anything else fails here rather than inside `fetch`, whose ByteString
- * refusal names a UTF-16 code point instead of the setting to change. The key
- * never enters the message: `ref` names where to fix it, and echoing any part
- * of a secret into a log or a UI is the failure this diagnosis avoids.
- *
- * Lives beside {@link LlmError} rather than in `./api-key.ts` so the predicate
- * module stays dependency-free; both adapters share this one diagnosis instead
- * of keeping near-identical local copies.
- * @param raw - the credential exactly as supplied.
- * @param pkg - the refusing package name, prefixed to the diagnostic.
- * @param ref - the credential reference the value resolved through.
- * @returns the trimmed, usable key.
- */
-export function assertUsableApiKey(raw: string, pkg: string, ref: string): string {
-  const checked = normalizeApiKey(raw)
-  if (checked.ok) return checked.value
-  // The Models page is named as the writer it usually is, not as the only one:
-  // the same value can arrive from a hand-edited .env or a shell export in a
-  // composition that mounts no credentials seam at all, where directing the
-  // user to a page that deployment does not serve would be a dead end.
-  throw new LlmError(
-    checked.reason === 'empty'
-      ? `${pkg}: the API key resolved from ${ref} is blank; set ${ref} to the raw key`
-        + ' (the web Models page writes it) or export it in the launching environment'
-      : `${pkg}: the API key resolved from ${ref} contains characters no HTTP header can carry;`
-        + ` set ${ref} to the raw key alone (the web Models page writes it)`,
-    INVALID_CREDENTIAL_CODE,
-  )
 }
 
 /** One model call whose config and adapter registration were resolved together. */
@@ -253,15 +228,15 @@ export abstract class LlmAdapter {
   }
 
   /**
-   * Resolve the image dimensions and byte target this adapter sends to the model.
+   * Resolve the maximum image dimensions and byte budgets this adapter uses for the model.
    * The default preserves normalized images; adapters that resize must override it.
    * @param _provider - registered provider route.
    * @param _model - exact model id.
    * @param image - normalized image whose request projection is being resolved.
-   * @returns the same target used by request serialization, before provider-internal processing.
+   * @returns the target used by request serialization; encoded images can be smaller to satisfy the hard byte limit.
    */
   imageRequestTarget(_provider: string, _model: string, image: ImageAttachmentRef): ImageRequestTarget {
-    return { width: image.width, height: image.height, maxBytes: image.bytes }
+    return { width: image.width, height: image.height, maxImageBytes: image.bytes, imageTargetBytes: image.bytes }
   }
 
   /**
@@ -380,9 +355,9 @@ export class LlmRuntime extends TypertRemoteService {
 
   /** Notify topology observers without letting one broken listener veto the commit. */
   private emitAdaptersUpdated(): void {
-    // Cordis emit uses Array.map: one synchronous throw starves later
-    // listeners. Registry notifications are non-vetoing, so contain each
-    // callback independently.
+    // `emit()` runs every listener but throws an AggregateError for any that
+    // fails. Registry notifications are non-vetoing: enumerate the callbacks so
+    // each failure stays contained and reported as this service's warning.
     for (const listener of this.ctx.events.dispatch('emit', ['llm/adapters-updated']) as Array<() => unknown>) {
       try {
         const returned = listener()
@@ -702,7 +677,7 @@ export class LlmRuntime extends TypertRemoteService {
    * @param provider - registered provider route.
    * @param model - exact model id.
    * @param image - normalized image reference.
-   * @returns dimensions and byte target used by the adapter's request serializer.
+   * @returns maximum dimensions and byte budgets used by the request serializer; readImageRequest returns the actual encoded dimensions.
    */
   imageRequestTarget(provider: string, model: string, image: ImageAttachmentRef): ImageRequestTarget {
     return this.registration(provider).adapter.imageRequestTarget(provider, model, image)
@@ -761,6 +736,19 @@ export class LlmRuntime extends TypertRemoteService {
         },
       }
     })
+  }
+
+  /**
+   * Report whether a registered provider advertises a model in its current
+   * catalog. Catalog-driven entry points use it to accept only listed models.
+   * @param provider - provider route to inspect.
+   * @param model - provider-owned model id.
+   * @returns false when the provider is unregistered or its catalog omits the model.
+   * @throws the provider's catalog failure, unchanged.
+   */
+  async isModelInCatalog(provider: string, model: string): Promise<boolean> {
+    if (!this.adapters.has(provider)) return false
+    return (await this.listModels(provider)).some(entry => entry.id === model)
   }
 
   /**
@@ -1085,6 +1073,8 @@ export class LlmRuntime extends TypertRemoteService {
     prepared?: PreparedDispatch,
   ): AsyncGenerator<StreamChunk> {
     let iterator: AsyncIterator<StreamChunk>
+    // The output cap sent to the adapter when it is below the request's.
+    let lowered: number | undefined
     try {
       const registration = prepared?.registration ?? this.registration(options.provider)
       const adapter = registration.adapter
@@ -1134,6 +1124,12 @@ export class LlmRuntime extends TypertRemoteService {
         }
         if (Object.isFrozen(resolvedOptions)) deepFreeze(projectedOptions)
       }
+      const maxTokens = fitOutputCap(projectedOptions, modelInfo.context?.contextWindow)
+      if (maxTokens !== undefined && projectedOptions.maxTokens !== undefined && maxTokens < projectedOptions.maxTokens) {
+        projectedOptions = { ...projectedOptions, maxTokens }
+        if (Object.isFrozen(resolvedOptions)) Object.freeze(projectedOptions)
+        lowered = maxTokens
+      }
       const stream = dispatch(this.forAdapter(projectedOptions, adapter))
       iterator = stream[Symbol.asyncIterator]()
     } catch (error: unknown) {
@@ -1161,7 +1157,10 @@ export class LlmRuntime extends TypertRemoteService {
         }
         // End the adapter-owned try before yielding: consumer/middleware
         // failures resumed into this generator must remain thrown.
-        yield item.value
+        const chunk = item.value
+        yield lowered !== undefined && chunk.type === 'finish' && chunk.reason.kind === 'max-tokens'
+          ? { ...chunk, reason: { ...chunk.reason, maxTokens: lowered } }
+          : chunk
       }
     } finally {
       if (!completed) {

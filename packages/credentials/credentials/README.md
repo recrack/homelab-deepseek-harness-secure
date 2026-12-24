@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-credentials
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 `dsh-credentials` keeps secret values out of configuration by letting settings and `cordis.yml` refer to key names such as `DEEPSEEK_API_KEY`. It also stores durable per-plugin credential records, including authorization grants and provider environment values. A rotated stored key applies to the next request without a restart or configuration edit. Configuration UIs can report whether a key or record is set, its source, and whether it is writable without exposing values. Empty key values count as absent, while an empty record remains a deliberate stored credential.
@@ -57,6 +59,8 @@ await ctx.credentials.unset(ref)                       // no-op when absent; an 
 ```
 
 Store a key with `set`, remove it with `unset`, check its status with `describe`, and read the current value with `resolve` when an operation needs it. `describe` reports whether the key is set, where it comes from, and whether you can write to it — it never returns the value. Providers may disclose a masked stored-value preview through the optional `masked` field; the full value stays on the Host.
+
+Consumers that must also work in compositions without a credentials service, such as DeepSeek request authentication, read references through `resolveCredentialRef(ctx, ref)` and `credentialRefConfigured(ctx, ref)`: a mounted service is authoritative, including when it holds no value, and only its absence makes them read the launch environment, where an empty value is absent. Store failures propagate. Callers validate the value's format with `normalizeApiKey(raw)`, which trims the value and rejects a blank one or one with characters no HTTP header can carry, and word their own error for the `reason` it returns; this package words no diagnostic.
 
 ### Storing, updating, and removing records
 
@@ -129,6 +133,7 @@ One doctrine and four consequences:
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Service Definition: the `credentialRef`/`credentialKey` brands, `ResolvedCredential`/`CredentialRecordInfo`, the abstract provider over both key spaces, contained fan-out |
+| [`src/api-key.ts`](src/api-key.ts) | The well-formedness check of a resolved API key and the diagnostic that names where to fix it |
 | [`src/types.ts`](src/types.ts) | Client-safe type surface: the `CredentialRef` and `CredentialKey` brands, the stored-record union, the `CredentialInfo` reference view, the `credentials/reference-updated` and `credentials/record-updated` declarations |
 
 ### Client-safe types

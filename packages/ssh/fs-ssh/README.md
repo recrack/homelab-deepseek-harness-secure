@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-fs-ssh
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 `dsh-fs-ssh` provides `ctx.fs` in the SSH helper’s filesystem. File tools read and mutate the same files that remote Bash, terminals, language servers and Node programs see. Remote canonicalization, version guards and atomic mutations use the local filesystem implementations installed beside the helper.
@@ -27,7 +29,7 @@ Mount this provider with [`dsh-ssh`](../ssh/README.md) and `sandboxPolicy`; use 
 
 `resolve()` canonicalizes paths on the remote host. `processPath()` and `fileUrl()` name files in that same remote namespace; they do not grant host-side access. File URLs encode literal percent signs, backslashes and newlines without changing the filename. `processPathFromHostPath()` returns `undefined`, so consumers requiring an installed executable or bootstrap must supply a remote artifact explicitly.
 
-Reads preserve the shared filesystem error codes. All five mutations send the resolved per-call policy to the helper; `patchText`, `deleteFile`, and `moveFile` use `fs.patch`, `fs.delete`, and `fs.move`, with guards and results matching the local provider. Lost transport reports an I/O failure; a mutation may already have committed and is not retried automatically.
+Reads preserve the shared filesystem error codes. All six mutations send the resolved per-call policy to the helper; `patchText`, `deleteFile`, and `moveFile` use `fs.patch`, `fs.delete`, and `fs.move`, with guards and results matching the local provider. `writeBytes` sends the exact bytes as base64 to `fs.writeBytes`; one write accepts at most 8 MiB, and a larger one fails with `FS_TOO_LARGE` before anything is sent. Lost transport reports an I/O failure; a mutation may already have committed and is not retried automatically.
 
 -----
 

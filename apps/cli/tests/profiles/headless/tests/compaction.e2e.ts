@@ -42,14 +42,14 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('compaction: a long session compa
       compact: {
         thresholdRatio: 0.5,
         headroomTokens: 4_000,
-        retainTokens: 400,
+        quoteTokens: 400,
         summarizationProvider: '',
         summarizationModel: '',
         maxTokens: 1024,
-        compactionRetries: 1,
       },
       persistenceRoot: join(workdir, '.sessions'),
     })
+    expect(ctx.get('compaction'), 'the compaction service is active before model requests').toBeDefined()
     const agent = await ctx.agentLoop.create(brandString<SessionId>('e2e-compaction'), { provider: 'deepseek-official', model: 'deepseek-v4-flash' }, { cwd: workdir })
 
     // Completed read turns cannot collapse into one retained parallel tool group.

@@ -5,6 +5,8 @@ kind: "package-group"
 
 # ssh/ — POSIX remote execution providers
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 This family runs files, ordinary processes, terminals and sandbox enforcement on one POSIX SSH host while the Harness stays local. A shared OpenSSH connection and installed helper support the existing filesystem, subprocess and sandbox interfaces. Use it in headless or custom profiles whose consumers honor provider-owned paths.
@@ -30,7 +32,6 @@ This family runs files, ordinary processes, terminals and sandbox enforcement on
 ## Related documentation
 
 - [SSH subsystem](../../docs/subsystems/ssh.md) — shared execution coordinates and transport ownership.
-- [POSIX SSH decision](../../.agents/notes/implemented/architecture/2026-09-11-posix-ssh-runtime.md) — alternatives, consequences and verification requirements.
 
 <a id="dev-note"></a>
 ## Dev Note

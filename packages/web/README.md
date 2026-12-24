@@ -5,6 +5,8 @@ kind: "package-group"
 
 # web/ — web access capability family
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 The `web/` packages let models search the public web and fetch HTTP(S) pages through the `web_search` and `web_fetch` tools. Deployments can choose DeepSeek for search and anonymous HTTP(S) or DeepSeek for fetch, or mount another provider plugin; availability and resource limits depend on the configured provider. Use this family for search and page retrieval, not interactive browsing, content extraction, or per-URL policy enforcement. Models receive consistent tool behavior, cancellation, and error reporting when providers change.
@@ -35,10 +37,9 @@ Five packages play the web roles; the subsystem reference owns the exhaustive vo
 <a id="related-documentation"></a>
 ## Related documentation
 
-Start with the subsystem reference for the shared vocabulary, then the design decision behind the single provider-selection service.
+Start with the subsystem reference for the shared vocabulary.
 
 - [Web subsystem](../../docs/subsystems/web.md) — the search/fetch requests and results, provider availability, `WebError`, and the fetch network policy.
-- [Web capability seam decision](../../.agents/notes/implemented/architecture/2026-06-24-web-capability-seam.md) — why search and fetch share one provider-selection service.
 
 <a id="dev-note"></a>
 ## Dev Note

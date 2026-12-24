@@ -10,6 +10,7 @@ import {
 import {
   CORDIS_CATALOG_POLICY,
   EVENT_SCOPE_PAGE,
+  localizePageRegion,
   REGION_BEGIN,
   REGION_END,
   SERVICE_PAGE,
@@ -37,7 +38,7 @@ const SOURCE_LINK_POLICY: CordisCatalogPolicy = {
 }
 
 describe('Typert-backed Cordis catalog', () => {
-  it('omits subsystem source lines while preserving inherited Cordis source lines', () => {
+  it('omits source lines in both subsystem pages and inherited Cordis docs', () => {
     const page = renderPageRegion('fixture.md', [{
       key: 'fixture',
       type: 'Fixture',
@@ -58,8 +59,10 @@ describe('Typert-backed Cordis catalog', () => {
 
     expect(page).toContain('Source: [`packages/fixture/events.ts`](../../packages/fixture/events.ts)')
     expect(page).toContain('Source: [`packages/fixture/service.ts`](../../packages/fixture/service.ts)')
-    expect(inherited).toContain('([`vendor/cordis/src/events.ts:9`](../../vendor/cordis/src/events.ts))')
-    expect(inherited).toContain('([`vendor/cordis/src/context.ts:12`](../../vendor/cordis/src/context.ts))')
+    expect(inherited).toContain('([`vendor/cordis/src/events.ts`](../../vendor/cordis/src/events.ts))')
+    expect(inherited).toContain('([`vendor/cordis/src/context.ts`](../../vendor/cordis/src/context.ts))')
+    expect(inherited).not.toContain('events.ts:9')
+    expect(inherited).not.toContain('context.ts:12')
   })
 
   it('reproduces every committed catalog artifact byte for byte', { timeout: 480_000 }, () => {
@@ -74,15 +77,19 @@ describe('Typert-backed Cordis catalog', () => {
         [...model.events].filter(e => EVENT_SCOPE_PAGE[e.scope] === page),
         CORDIS_CATALOG_POLICY,
       )
-      const rel = `docs/subsystems/${page}`
-      const committed = expected(rel)
-      const begin = committed.indexOf(REGION_BEGIN)
-      const end = committed.indexOf(REGION_END)
-      expect(begin, `${rel} carries the region`).toBeGreaterThanOrEqual(0)
-      expect(committed.slice(begin, end + REGION_END.length)).toBe(region)
+      for (const side of [page, page.replace(/\.md$/, '.zh.md')]) {
+        const rel = `docs/subsystems/${side}`
+        const committed = expected(rel)
+        const begin = committed.indexOf(REGION_BEGIN)
+        const end = committed.indexOf(REGION_END)
+        expect(begin, `${rel} carries the region`).toBeGreaterThanOrEqual(0)
+        expect(committed.slice(begin, end + REGION_END.length)).toBe(
+          localizePageRegion(region, rel, workspaceRoot),
+        )
+      }
     }
     expect(projector.renderRuntimeApi(model)).toBe(
-      expected('packages/extensions/tool-cordis/src/api-catalog.ts'),
+      expected('packages/extensions/cordis-host-runner/src/api-catalog.ts'),
     )
   })
 

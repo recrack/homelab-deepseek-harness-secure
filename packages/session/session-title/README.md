@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-session-title
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 Use `dsh-session-title` to give each session a client-visible title from the first eligible human message, an optional asynchronous generator, or an explicit user rename. Accepted titles persist through replay, resume, and paging but never enter model input. Automatic generation never delays the main agent response, and newer title requests supersede older work. Choose the package when clients need durable titles with configurable length limits and a deliberate `refresh()` path for regenerating them.
@@ -34,7 +36,7 @@ Titles come from three sources, newest wins. The built-in fallback derives from 
 All limits are required; the library supplies no defaults. Mount the service with the three bounds:
 
 ```yaml
-- name: '@deepseek-ai/dsh-session'
+- name: '@deepseek-ai/dsh-session-store'
 - name: '@deepseek-ai/dsh-session-title'
   config:
     fallbackMaxWords: 8
@@ -56,7 +58,7 @@ One optional asynchronous provider may be registered through `ctx.sessionTitle.r
 
 ### Reading titles
 
-`get(session)` reads the latest folded title from one live or replayed session, and `foldSessionTitle(events)` is the pure fold over a log. The service requires `ctx.sessionProjections` and registers two units: the client-visible `title` unit (the accepted title string for client list rows) and the host-only `titleInput` unit, which folds the first and latest eligible messages plus their count so scheduling and fallback reads are O(1) through `stateOf()`; the full eligible prefix for one provider generation is scanned from the session log at execution time. An explicit `refresh(session)` materializes the fallback when needed, then explicitly runs the registered provider over the current eligible messages.
+`get(session)` reads the latest folded title from one live or replayed session through the host-only `titleSnapshot` projection, and `foldSessionTitle(events)` is the pure fold over a log. The service requires `ctx.sessionProjections` and registers three units: the client-visible `title` unit (the accepted title string for client list rows), the host-only `titleInput` unit, which folds the first and latest eligible messages plus their count so scheduling and fallback reads are O(1) through `stateOf()`, and the host-only `titleSnapshot` unit, which keeps the latest immutable snapshot and reuses its state reference across unrelated events so reads never copy the session log; the full eligible prefix for one provider generation is scanned from the session log at execution time. An explicit `refresh(session)` materializes the fallback when needed, then explicitly runs the registered provider over the current eligible messages.
 
 ### Failures and recovery
 
@@ -80,7 +82,7 @@ Titles are durable, log-only state: every accepted revision is a `session/title`
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Service: config, fold, fallback scheduling, provider registry, concurrency, `title` projection unit |
+| [`src/index.ts`](src/index.ts) | Service: config, fold, fallback scheduling, provider registry, concurrency, `title`, `titleInput`, and `titleSnapshot` projection units |
 | [`src/normalize.ts`](src/normalize.ts) | Title-text cleaning, UTF-8-safe truncation, and the deterministic fallback |
 | [`src/types.ts`](src/types.ts) | One home of the `title` projection-key declaration |
 

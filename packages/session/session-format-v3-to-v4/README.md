@@ -5,6 +5,8 @@ kind: "package-library"
 
 # @deepseek-ai/dsh-session-format-v3-to-v4
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 Restore supported released V3 Sessions as V4 without rewriting their stored generation. This page specifies the edge's transformations, preservation, prerequisites, and refusal, then separates native V4 admission. The conversion lifts tool results, renames message sources, closes evidenced interrupted turns, and appends missing parent catalog facts. Persistence owns file reads and successor publication; this library owns conversion and target rules.
@@ -211,7 +213,7 @@ An input already marked V4 never runs V3→V4. Native validation preserves recor
 
 | Data | Native rule |
 |---|---|
-| Logical header | Exact required fields `version`, `id`, `createdAt`, `isSeeded`, `delegationDepth`; optional `cwd`, `parentSession`, `origin`, `agentPreset`; no other keys. Version is 4, id is a string, creation time/depth are nonnegative safe integers, seeded is boolean, cwd is absolute when present, optional ids are strings, and origin is `subagent` when present. |
+| Logical header | Exact required fields `version`, `id`, `createdAt`, `isSeeded`, `delegationDepth`; optional `cwd`, `parentSession`, `origin`, `agentPreset`; no other keys. Version is 4, id is a string, creation time/depth are nonnegative safe integers, seeded is boolean, cwd is absolute when present, optional ids are strings, and origin is `subagent`, `side`, or `rewind` when present. The physical codec passes `side` and `rewind` around the frozen V2 header codec, which admits only `subagent`. |
 | Event envelope | Required `type`, `seq`, `time`, and JSON `data`; only optional `surfaceOp`, `sourceEventSeqs`, and `ignorable` are admitted. Sequences are dense nonnegative safe integers, time is a safe integer, and a present `ignorable` is exactly true. |
 | Surface messages | System, user, developer, assistant, and tool/result require placement and identified messages with their matching role. Installed Session validation owns ordinary message envelopes and role-specific source acceptance. |
 | Replacements and references | Endpoints select an inclusive current-surface span in surface order; references name earlier events and cover removed nodes. The protected first system head can be replaced only by one system message covering exactly that head. |

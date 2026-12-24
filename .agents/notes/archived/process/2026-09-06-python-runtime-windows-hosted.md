@@ -1,7 +1,9 @@
 # Agent Note: Windows Python runtime CI stays on GitHub-hosted Windows
 
 Status: implemented
-Archived: 2026-11-15
+Archived: 2026-12-13
+
+English | [中文](2026-09-06-python-runtime-windows-hosted.zh.md)
 
 ## Problem
 

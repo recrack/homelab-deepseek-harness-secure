@@ -9,15 +9,15 @@
 import { readFileSync } from 'node:fs'
 import { relative, resolve } from 'node:path'
 import type { Nodes } from 'mdast'
-import { markdownFinalNewlineViolations } from './markdown-final-newline.ts'
 import { parseMarkdown, visitMarkdown } from './markdown.ts'
 import { isArchivedAgentNotePath, uniqueRepoFiles } from './repo-files.ts'
 
 const root = resolve(import.meta.dirname, '..')
 
-/** Files to check: doc-typecheck's scope, system-prompt expected outputs, and standing instructions. */
+/** Files to check: doc-typecheck's scope, system-prompt expected outputs, and the AGENTS.md pair. */
 const PATTERNS = [
   'README.md',
+  'README.zh.md',
   '.agents/notes/**/*.md',
   'docs/**/*.md',
   'packages/*/*.md',
@@ -75,14 +75,12 @@ const files = uniqueRepoFiles(root, PATTERNS, isArchivedAgentNotePath)
 const all = files.flatMap(file => findViolations(file.abs))
 const checked = files.length
 
-const wrongEndings = markdownFinalNewlineViolations(root)
-if (all.length === 0 && wrongEndings.length === 0) {
+if (all.length === 0) {
   console.log(`verify-md-wrap: ${checked} file(s) checked, no hard-wrapped prose paragraphs.`)
   process.exit(0)
 }
 
-for (const file of wrongEndings) console.error(`${file}: expected exactly one final newline`)
-if (all.length) console.error('verify-md-wrap: hard-wrapped prose paragraphs found (write one physical line per paragraph):')
+console.error('verify-md-wrap: hard-wrapped prose paragraphs found (write one physical line per paragraph):')
 for (const v of all) {
   console.error(`  ${v.file}:${v.line}  ${v.text.slice(0, 80)}${v.text.length > 80 ? '…' : ''}`)
 }

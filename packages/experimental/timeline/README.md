@@ -5,6 +5,8 @@ kind: "package-bundle"
 
 # Timeline
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 Timeline shows what an agent is working on and what it has finished. Its task tree and progress bar follow the current session. Timed reports give you a record of changes you can review later.
@@ -24,7 +26,7 @@ Timeline shows what an agent is working on and what it has finished. Its task tr
 <a id="use-this-package"></a>
 ## Use this package
 
-Open **Plugins → More → Timeline** and turn it on. Timeline is experimental and off by default. During a task with several steps, select **Open task tree** in the progress strip above the message box.
+Open **Plugins → More → Timeline** and turn it on. Timeline is experimental and off by default. During a task with several steps, select the progress strip above the message box to open the task tree. Select it again to close the task tree.
 
 ### Replace Todo and track progress
 
@@ -40,13 +42,13 @@ If the agent goes 24 iterations in a turn without a successful task update, Time
 
 ### Read reports at several intervals
 
-During active work, Timeline generates timed reports in the background. The default minimum intervals are 15 minutes, 1 hour, and 4 hours. Each higher level combines saved reports from the level below it. If a report becomes due while the session is idle, Timeline checks for it when work resumes. The first report without tool calls starts with an active turn and waits for a full interval.
+During active work, Timeline generates timed reports in the background. The default minimum intervals are 15 minutes, 1 hour, and 4 hours. Each higher level combines saved reports from the level below it. If a report becomes due while the session is idle, Timeline checks for it when work resumes. The first report without tool calls starts with an active turn and waits for a full interval. All report levels use the shared auxiliary model and its reasoning effort by default. Choose the report model and effort on the Timeline plugin’s **Settings** tab. In YAML, set `config.model` or `config.reasoningEffort` in the [`auxiliary-model-timeline-report` entry](../../llm/auxiliary-model/README.md). If the selected model cannot use an effort set on that row, the report fails before dispatch. The first level sends conversation context to the report model, which may use a different provider.
 
 In the sidebar, open **Timeline** and select the **Reports** tab to browse the reports. Select a column heading to focus its interval, or select it again to compare all columns at equal widths. Open a report to read its details and the intervals it includes. If the current window is empty, select **Jump to last report** to open the latest saved period. Set the intervals in the plugin detail page. Each level must be longer than the previous one and at most seven days. Turn off **Generate timed reports** to pause new reports and keep the saved reports available.
 
 ### Discuss and direct work
 
-Open a task or report to ask a question or give feedback in **Discussion**. Switching views keeps the draft in the current session view. The saved discussion and the agent’s reply stay with that item. Set a task’s priority to help the agent choose what to work on next. You can also ask the agent to pause or continue a task or a whole tree.
+Open a task or report to ask a question or give feedback in **Discussion**. Switching views keeps the draft in the current session view. The saved discussion and the agent’s reply stay with that item. **All discussions in this session** at the bottom of the **Task Tree** and **Reports** tabs lists the discussions of every task tree and report, newest first. Set a task’s priority to help the agent choose what to work on next. You can also ask the agent to pause or continue a task or a whole tree.
 
 ### Move a task tree
 
@@ -62,7 +64,7 @@ The file has a format version separate from the plugin version. Export a tree fr
 
 ### Set languages and writing guidance
 
-The interface follows the Harness display language. **Follow app** uses the display language set in Harness. If the display language is automatic, Timeline uses the connected browser’s language for new task text and reports. Without a browser language, it uses the Host language. Timeline supports English, Simplified Chinese, Japanese, Spanish, French, German, Russian, and Brazilian Portuguese.
+The interface follows the Harness display language. **Follow app** uses the display language set in Harness. If the display language is automatic, Timeline uses the connected browser’s language for new task text and reports. Without a browser language, it uses the Host language. **Follow chat** sets no language for new task text and reports. The agent chooses the language from the conversation and your instructions. A higher report level sees only the reports it combines, so its language can differ from the conversation. Text that Timeline writes without the model, such as the report for a period without activity, uses the same language as **Follow app**. Timeline supports English, Simplified Chinese, Japanese, Spanish, French, German, Russian, and Brazilian Portuguese.
 
 Edit **Task writing guidance** for task titles and details, **Instructions for all levels** for all reports, and the additional instructions for each report level. The defaults ask the agent to lead with concrete results, explain unfamiliar terms and numbers, and connect findings to your goal. You can restore the default guidance in the editor.
 
@@ -102,11 +104,11 @@ The agent uses `timeline_tree` and `timeline_tasks` to plan and update work. It 
 
 #### Token effect
 
-Task planning uses the conversation’s normal model calls. Timed reports can use separate calls to the session’s selected provider and model. These calls use additional tokens.
+Task planning uses the conversation’s normal model calls. Timed reports consume additional tokens on the selected report model.
 
 #### KV Cache effect
 
-Enabling Timeline adds tools and planning guidance to subsequent requests. The first report level reuses the latest eligible request prefix. Higher levels send the saved reports they summarize. If a draft fails validation, Timeline can send one separate repair request. The Session log stores the report request and references any reused prefix by sequence.
+Enabling Timeline adds tools and planning guidance to subsequent requests. First-level reports send the captured conversation prefix. Provider cache reuse depends on the selected route. Even when the report uses a different provider or model, the Session log references messages it can reconstruct by sequence and records the remaining messages and the report’s own request settings. Higher levels send the saved reports they summarize. If a draft fails validation, Timeline can send one separate repair request.
 
 ## Known Limitations and Deferred Work
 
@@ -115,6 +117,7 @@ Enabling Timeline adds tools and planning guidance to subsequent requests. The f
 - The timeline shows up to seven days of reports at a time and up to 512 discussions. The Session log retains report history outside the visible range.
 - A task update writes the current tree to the Session log, up to 2 MiB per write. Revisions keep the description and progress at each edit and show a short preview when details change.
 - Pause and continue controls ask the agent to update the plan at a safe checkpoint. Use Harness Stop to stop an active turn.
+- When several Timeline installations share a composition, the one nearest to an agent's scope manages it, under a native or PTC tool root alike.
 
 <a id="dev-note"></a>
 ### Dev Note

@@ -4,6 +4,8 @@ kind: "package-reference"
 ---
 # @deepseek-ai/dsh-client-ui-session
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 Use this package to expose the Session catalog and retain information through standard Slot hooks. It materializes per-`SessionBinding` hooks and props, while `SessionProvider` can inherit an outer binding or bind an explicit `SessionReference`. It owns process-local pending-interaction policy without owning Controller transport, history, or references.
@@ -28,7 +30,7 @@ The package injects the Client `remoteAccess` service and publishes Session acce
 <a id="sub-services"></a>
 ## Sub-services
 
-`ctx.uiSession` has the type `UiSessionService`. A package that provides a sub-service `x` as the Cordis service `uiSession.x`, read as `ctx.uiSession.x`, merges the member `x` into that interface; [`dsh-client-ui-session-status`](../ui-session-status/README.md) provides `ctx.uiSession.sessionStatus` this way.
+`ctx.uiSession` has the type `UiSessionService`. A package that provides a sub-service `x` as the Cordis service `uiSession:x`, read as `ctx.uiSession.x`, merges the member `x` into that interface; [`dsh-client-ui-session-status`](../ui-session-status/README.md) provides `ctx.uiSession.sessionStatus` this way.
 
 <a id="model-experience"></a>
 ## Model Experience

@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { renderModuleGraph } from './gen-module-graph.ts'
 import { collectPackageGraph } from './package-graph.ts'
@@ -52,16 +52,27 @@ describe('collectPackageGraph', () => {
 })
 
 describe('renderModuleGraph', () => {
-  it('renders peer edges in the generated English graph', () => {
+  it('renders the same peer edge in both generated languages', () => {
     const packages = [
       { short: 'provider', name: '@deepseek-ai/dsh-provider', group: 'core', rel: 'packages/core/provider', deps: [] },
       { short: 'consumer', name: '@deepseek-ai/dsh-consumer', group: 'core', rel: 'packages/core/consumer', deps: ['provider'] },
     ]
 
-    const output = renderModuleGraph(packages)
+    const english = renderModuleGraph(packages, 'en')
+    const chinese = renderModuleGraph(packages, 'zh')
 
-    expect(output).toContain('# Shared-instance dependency graph')
-    expect(output).toContain('pkg_consumer --> pkg_provider')
-    expect(output).toContain('| [`consumer`](../packages/core/consumer) | `core` | [`provider`](../packages/core/provider) |')
+    expect(english).toContain('# Shared-instance dependency graph')
+    expect(chinese).toContain('# 共享实例依赖关系图')
+    expect(chinese).toContain('peer 依赖关系')
+    for (const output of [english, chinese]) {
+      expect(output).toContain('pkg_consumer --> pkg_provider')
+      expect(output).toContain('| [`consumer`](packages/core/consumer) | `core` | [`provider`](packages/core/provider) |')
+    }
+
+    const fromDocs = renderModuleGraph(packages, 'en', resolve(import.meta.dirname, '..', 'docs'))
+    expect(fromDocs).toContain('| [`consumer`](../packages/core/consumer) | `core` | [`provider`](../packages/core/provider) |')
+
+    const fromNested = renderModuleGraph(packages, 'en', resolve(import.meta.dirname, '..', 'docs', 'nested'))
+    expect(fromNested).toContain('| [`consumer`](../../packages/core/consumer) | `core` | [`provider`](../../packages/core/provider) |')
   })
 })

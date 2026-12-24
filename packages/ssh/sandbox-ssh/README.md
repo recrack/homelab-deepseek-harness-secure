@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-sandbox-ssh
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 `dsh-sandbox-ssh` supplies `ctx.sandbox` for processes launched by the SSH subprocess provider. The remote host selects its installed local sandbox backend and applies each call’s policy there. Bash and Node receive the same backend’s enforcement level, denial signatures and runner-failure classification.
@@ -25,7 +27,7 @@ kind: "package-reference"
 
 Mount this provider with the shared [`SSH connection`](../ssh/README.md), SSH filesystem and SSH subprocess providers. It has no package-specific configuration. Await `confine(argv, policy, signal)` to resolve each policy and command through the running remote helper.
 
-Pass a complete `read-only` or `workspace-write` policy. The workspace is interpreted and canonicalized on the remote host. Consumers bypass `confine()` for `danger-full-access`; the connection does not invent an additional local/remote policy flag.
+Pass a complete `read-only` or `workspace-write` policy. The workspace is interpreted and canonicalized on the remote host. Consumers bypass `confine()` for `danger-full-access`; the connection does not invent an additional local/remote policy flag. `describe(signal?)` reports the backend observed by the most recent successful confinement without contacting the helper; it returns `undefined` before the first confinement or when that response carried no description.
 
 -----
 
@@ -35,7 +37,7 @@ Pass a complete `read-only` or `workspace-write` policy. The workspace is interp
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The running helper canonicalizes the policy root and asks its loaded sandbox provider for the enforcing argv, enforcement level and runner-failure evidence. The SSH subprocess provider executes that returned argv directly and owns fd 7 transport and managed process lifetime. Cancellation or an unavailable backend rejects before the caller receives a command to launch.
+The running helper canonicalizes the policy root and asks its loaded sandbox provider for the enforcing argv, enforcement level, runner-failure evidence, and current backend description. The SSH subprocess provider caches that description and executes the returned argv directly while owning fd 7 transport and managed process lifetime. Cancellation or an unavailable backend rejects before the caller receives a command to launch.
 
 </details>
 

@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-ssh
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 `dsh-ssh` connects a POSIX Harness host to an installed helper on a POSIX SSH host. One deployment-owned OpenSSH alias supplies authentication and host identity; the paired filesystem, subprocess and sandbox providers use that connection. The connection verifies installed artifact digests before readiness; the helper owns remote cleanup when the connection closes or its lease expires.
@@ -77,7 +79,6 @@ The connection disables the helper’s SIGUSR1 debugger activation: the script i
 ## Further Exploration
 
 - [SSH subsystem](../../../docs/subsystems/ssh.md) — execution coordinates, transport semantics and lifecycle ownership.
-- [POSIX SSH decision](../../../.agents/notes/implemented/architecture/2026-09-11-posix-ssh-runtime.md) — rationale, alternatives and required verification.
 
 -----
 

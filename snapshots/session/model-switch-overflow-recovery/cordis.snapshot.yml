@@ -18,7 +18,7 @@
   config:
     thresholdRatio: 0.8
     headroomTokens: 1800
-    retainTokens: 20
+    quoteTokens: 20
     maxTokens: 32
 
 - insert:
@@ -39,6 +39,8 @@
       name: '../../../packages/test-support/session-snapshot/tests/fixtures/compaction-working-directory.ts'
     - id: model-switch-compaction-driver
       name: '../model-switch-compaction/driver.mjs'
+      config:
+        switchAfterCalls: 1
 
 # Fixed-budget compaction scenario: keep the recorded tool set, whose token counts the thresholds were tuned to.
 - id: tool-fs

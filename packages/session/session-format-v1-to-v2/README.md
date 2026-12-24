@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-session-format-v1-to-v2
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 `dsh-session-format-v1-to-v2` converts a released-v1 Session into the released-v2 event model through one stateful event stage. It consumes top-level `assistant/chunk` events, embeds their exact timed stream in the matching `assistant/message`, and records an `assistant/attempt` when a failed, retried, cancelled, or stream-error attempt reached settlement without a surface message. The edge densely remaps surviving events and every declared same-Session sequence reference, while the v2 codec stores one event per row and derives the inherited cut from a tagged `session/end-seed` marker.
@@ -76,7 +78,6 @@ The incremental edge retains one unsettled Assistant attempt, events whose outpu
 - [Released v0 to v1 edge](../session-format-v0-to-v1/README.md) — the source codec and frozen historical vocabulary reused here.
 - [Static catalog](../session-format-catalog/README.md) — build-owned codec and migration ordering.
 - [Session persistence subsystem](../../../docs/subsystems/persistence.md) — immutable generation selection and publication.
-- [Embedded Assistant stream decision](../../../.agents/notes/implemented/architecture/2026-09-01-v2-embedded-assistant-streams.md) — rationale, alternatives, and consequences.
 
 -----
 

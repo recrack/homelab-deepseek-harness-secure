@@ -1,7 +1,9 @@
 # Agent Note: Real-API e2e in CI against the external DeepSeek API
 
 Status: implemented
-Archived: 2026-11-14
+Archived: 2026-12-13
+
+English | [中文](2026-06-19-real-api-e2e-ci.zh.md)
 
 ## Problem
 

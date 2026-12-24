@@ -5,6 +5,8 @@ kind: "package-group"
 
 # spill/ — text spill capability family
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 The `spill/` group stores full text outside the model's context and returns a locator with retrieval guidance. The family splits into the storage service in `spill/`, the local filesystem backend in `spill-local/`, and the tool-result policy in `spill-policy/`. Tool-result spilling is opt-in through `maxInlineTokens` and keeps the original result on storage failure. [Session references](../context/session-reference/README.md) also consume storage directly for truncated captured transcripts, with their own preview and failure notices; they do not require the tool-result policy.
@@ -33,10 +35,9 @@ Three packages play the spill roles; the subsystem reference owns the exhaustive
 <a id="related-documentation"></a>
 ## Related documentation
 
-Start with the subsystem reference for the shared vocabulary, then the design decision.
+Start with the subsystem reference for the shared vocabulary.
 
 - [Spill subsystem](../../docs/subsystems/spill.md) — the `SaveTextSpill`/`SpillRef` vocabulary, ownership, and backend relationships.
-- [Tool output spill decision](../../.agents/notes/implemented/architecture/2026-07-08-tool-output-spill-files.md) — the capability boundary between storage, retention, and tool-owned output handling.
 
 <a id="dev-note"></a>
 ## Dev Note

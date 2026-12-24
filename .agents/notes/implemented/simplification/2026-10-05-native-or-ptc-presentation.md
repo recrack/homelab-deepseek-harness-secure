@@ -2,13 +2,15 @@
 
 Status: implemented
 
+English | [中文](2026-10-05-native-or-ptc-presentation.zh.md)
+
 ## Problem
 
 Mixed tool presentation carries direct function schemas and a program SDK for the same capabilities. It adds schema-ordering, admission, configuration, and test combinations without a separate execution capability. The [PTC decision](../feature/2026-06-15-ptc.md) still owns the registry, runtime, and nested-call rules.
 
 ## Decision
 
-Each agent selects `native` or `ptc`. Native presentation exposes visible capability schemas. PTC presentation exposes only `run_code` and the generated SDK. The registry rejects `both` in configuration. Presets can select different supported modes in one application.
+The selected root registry determines how each agent calls tools. A native root exposes individual tool schemas. A PTC root exposes only `run_code` and a generated SDK. The tools service rejects the `mode` field for every value. Presets can [mount different root registries](./2026-12-14-direct-tool-registries.md) in one application.
 
 ## Alternatives considered
 

@@ -90,3 +90,15 @@
       name: './web-provider.mjs'
 - id: session-title-llm
   disabled: true
+
+- id: creation-recommendations
+  disabled: true
+
+- id: plugin-recommendations
+  disabled: true
+
+- id: client-ui-creation-recommendations
+  disabled: true
+
+- id: client-ui-plugin-recommendations
+  disabled: true

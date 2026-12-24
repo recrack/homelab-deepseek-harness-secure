@@ -49,6 +49,7 @@ export async function presetPatches(activePluginIds = []) {
     const pluginManagerTool = preset.config.plugins.filter(row => row.id === 'tool-plugin-manager');
     if (pluginManagerTool.length !== 1) throw new Error(`Expected one Plugin Manager tool in preset ${id}`);
     pluginManagerTool[0].disabled = true;
+    for (const row of preset.config.plugins) if (row.id === 'tool-plugin-market') row.disabled = true;
     const browser = preset.config.plugins.filter(row => row.id === 'dsh-browser');
     if (browser.length > 1) throw new Error(`Expected at most one browser plugin in preset ${id}`);
     if (browserEnabled && browser.length === 0) {

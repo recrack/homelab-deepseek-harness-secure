@@ -229,7 +229,7 @@
 }
 ```
 
-## B restored: normal mode and collapsed Files directory
+## B restored: normal mode and expanded Files directory
 
 ```json
 {
@@ -249,7 +249,9 @@
   "panelOuterWidth": 756,
   "coversViewport": false,
   "resizeHandleWidth": 8,
-  "expandedDirectories": [],
+  "expandedDirectories": [
+    "workspace"
+  ],
   "panes": [
     {
       "active": true,
@@ -277,7 +279,7 @@
     644,
     756
   ],
-  "columnTransition": "all",
+  "columnTransition": "none",
   "expanded": true,
   "mode": "push",
   "panelContentWidth": 756,

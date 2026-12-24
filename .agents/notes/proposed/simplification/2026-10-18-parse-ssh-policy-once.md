@@ -2,13 +2,15 @@
 
 Status: proposed
 
+English | [中文](2026-10-18-parse-ssh-policy-once.zh.md)
+
 ## Problem
 
 The [`sandbox` and `fs.write`/`fs.edit` handlers](../../../../packages/ssh/ssh/src/helper.ts) are the private policy resolver's only callers. They validate requests with `policySchema`; the resolver repeats that parse, including a policy and extra-root array copy.
 
 ## Proposal
 
-Accept `z.output<typeof policySchema>` in the private resolver and remove its parse. Retain both wire parsers, execution-host path resolution, cancellation, SessionId branding, and explicit omission of undefined optional fields. The [SSH execution decision](../../implemented/architecture/2026-09-11-posix-ssh-runtime.md) continues to own remote policy enforcement.
+Accept `z.output<typeof policySchema>` in the private resolver and remove its parse. Retain both wire parsers, execution-host path resolution, cancellation, SessionId branding, and explicit omission of undefined optional fields. The [SSH provider](../../../../docs/subsystems/ssh.md) continues to own remote policy enforcement.
 
 ## Alternatives considered
 

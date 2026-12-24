@@ -2,6 +2,8 @@
 
 Status: proposed
 
+English | [中文](2026-10-03-pi-extensions-bridge.zh.md)
+
 ## Problem
 
 Pi 1.0.0 extensions are in-process TypeScript factories `(pi: ExtensionAPI) => void`. A factory subscribes to about forty lifecycle, context, tool, and provider events, registers model tools, slash commands, model providers, and MCP servers, and talks to the user through `ctx.ui` ([extensions guide](https://github.com/earendil-works/pi/blob/v1.0.0/packages/coding-agent/docs/extensions.md), [API types](https://github.com/earendil-works/pi/blob/v1.0.0/packages/coding-agent/src/core/extensions/types.ts)). The API is published and widely used: about 11,000 npm packages carried the `pi-package` keyword in October 2026.
@@ -39,7 +41,7 @@ Add an experimental bridge that loads unmodified Pi extension sources and serves
 | `registerCommand`, `getCommands` | Agent-scoped `ctx.commands` |
 | `sendUserMessage`, `sendMessage` | `agent.followup()`, `agent.steer()`, `agent.inject()` |
 | `appendEntry`, `setLabel`, tool `details`, `ctx.sessionManager` | Ignorable Session records and `tool/result` metadata, read back as Pi entries |
-| `getActiveTools`, `setActiveTools`, `getAllTools` | `ctx.tools.schemas()`; `setActiveTools` applies a scoped `ctx.tools.restrict()` to global tools and adds or removes the bridge's own Agent-scoped registrations, because a restriction does not hide scoped tools |
+| `getActiveTools`, `setActiveTools`, `getAllTools` | `ctx.tools.getAll()` projected with `projectToolSchema()`; `setActiveTools` applies a scoped `ctx.tools.restrict()` to global tools and adds or removes the bridge's own Agent-scoped registrations, because a restriction does not hide scoped tools |
 | `setModel`, `getThinkingLevel`, `setThinkingLevel` | An `agent/request` override |
 | `exec` | `ctx.subprocess`, argv without a shell |
 | `ctx.ui.select`, `confirm`, `input`, `editor` | `ctx.userQuestions` |

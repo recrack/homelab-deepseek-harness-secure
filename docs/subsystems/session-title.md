@@ -1,5 +1,7 @@
 # Session Titles
 
+English | [中文](session-title.zh.md)
+
 Durable latest-wins title state and the optional asynchronous provider vocabulary owned by [`@deepseek-ai/dsh-session-title`](../../packages/session/session-title). The shared execution module owns the exact auxiliary request record. Package READMEs own timing, fallback, failure, and fork behavior; the generated [persistence catalog](../persistence-catalog.md) owns the complete event declarations.
 
 Sources: [`packages/session/session-title/src/index.ts`](../../packages/session/session-title/src/index.ts), [`packages/session/session-title-llm/src/index.ts`](../../packages/session/session-title-llm/src/index.ts)
@@ -167,9 +169,10 @@ Log-backed title fold plus asynchronous fallback generation.
 
 ```ts cordis-catalog
 /**
- * Read the latest folded title from one live or replayed session.
+ * Read the latest folded title from one live or replayed session through
+ * the host-only snapshot projection.
  * @param session - session whose log is the title source of truth.
- * @returns latest title snapshot, or `undefined` before eligible input.
+ * @returns latest immutable title snapshot, or `undefined` before the first accepted title.
  */
 get(session: Session): SessionTitleSnapshot | undefined
 

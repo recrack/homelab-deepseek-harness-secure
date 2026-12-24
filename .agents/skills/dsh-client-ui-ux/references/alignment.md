@@ -1,6 +1,6 @@
 # UI alignment
 
-Align comparable peers, including slots for optional icons and actions.
+Apply within the [UI development loop](../SKILL.md#required-review-loop). Align comparable peers, including slots for optional icons and actions.
 
 ## Layout structure first, visual calibration second
 

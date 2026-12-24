@@ -49,15 +49,11 @@ function normalizeSubagentDiagnostic(result: SubagentResult): SubagentResult {
 }
 
 /**
- * The capability advertisement of an out-of-process backend: NONE. A child in
- * another process cannot honor parent-enforced start features
- * (`agentOptions`/`agentPreset`/`outputSchema`/`maxDepth`), so the service rejects a
- * request needing any of them before `start` runs — never accepted-then-ignored.
+ * Capabilities for providers that accept no optional start parameters.
  */
 export const NO_START_CAPABILITIES: SubagentCapabilities = Object.freeze({
   agentOptions: false,
   agentPreset: false,
-  outputSchema: false,
   depthLimit: false,
 })
 
@@ -162,7 +158,7 @@ export async function settleRunResult(parts: RunResultSettlement): Promise<Subag
     // Flatten post-publication transport failures while preserving diagnostics.
     try {
       parts.onError?.(toError(error), 'error')
-    } catch {
+    } catch (_diagnosticSinkFailed) {
       // The diagnostic sink cannot reject the run result.
     }
     const collected = parts.collectDiagnostic?.()

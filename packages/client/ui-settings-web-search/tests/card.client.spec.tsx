@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { SettingsFieldState, SettingsFormShell } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { SettingsFieldState, SettingsFormShell } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { WebSearchCard, type WebSearchCardProps } from '../src/client/WebSearchCard.tsx'
 import type { WebProviderOption, WebSearchCardState } from '../src/client/web-search-card-controller.ts'
 import { en, zh } from '../src/client/locales.ts'
@@ -51,6 +51,7 @@ function shipped(): WebSearchCardState {
     ...settled,
     selectionBlocked: false,
     providersFailed: false,
+    providersRetrying: false,
     search: { selected: 'deepseek-search-api', options: SEARCH_OPTIONS, kind: 'deepseek', auto: false },
     fetch: { selected: 'http', options: FETCH_OPTIONS, kind: 'local', auto: false },
     count: field('10'),
@@ -207,8 +208,8 @@ describe('WebSearchCard billing', () => {
 describe('WebSearchCard', () => {
   it('offers legacy search in both locales and renders its own settings', () => {
     const { actions } = renderPage(legacy())
-    expect(searchMenu().textContent).toBe('DeepSeek (legacy)')
-    expect(zh.providerLegacy).toBe('DeepSeek（旧版）')
+    expect(searchMenu().textContent).toBe('DeepSeek server-side search')
+    expect(zh.providerLegacy).toBe('DeepSeek 服务端搜索')
     expect(screen.queryByLabelText(en.count)).toBeNull()
     fireEvent.change(screen.getByLabelText(en.credential), { target: { value: 'new-key' } })
     fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://messages.test/v1' } })
@@ -395,15 +396,55 @@ describe('WebSearchCard', () => {
     expect(actions.selectProvider).toHaveBeenCalledTimes(1)
   })
 
-  it('reports a failed provider list read in each section and retries it', () => {
-    const { actions } = renderPage({ ...shipped(), providersFailed: true })
-    for (const name of [en.searchSection, en.fetchSection]) {
-      expect(region(name).getByRole('status').textContent).toBe(`${en.providersFailed}${en.retry}`)
-      fireEvent.click(region(name).getByRole('button', { name: en.retry }))
+  it('explains automatic Search selection with the guide link, and shows no provider panel under it', () => {
+    const base = shipped()
+    renderPage({ ...base, search: { ...base.search, selected: '', kind: 'none', auto: true } })
+    expect(searchMenu().textContent).toBe(en.providerAuto)
+    expect(screen.getByText(en.searchAutoHint)).toBeTruthy()
+    expect(screen.getByRole('link', { name: en.searchGuide }).getAttribute('href')).toBe(en.searchGuideUrl)
+    expect(screen.queryByLabelText(en.count)).toBeNull()
+  })
+
+  it('does not explain automatic Search selection while a provider is selected or under automatic Fetch selection', () => {
+    const base = shipped()
+    renderPage({
+      ...base,
+      search: { ...base.search, selected: 'deepseek-official', kind: 'none', auto: true },
+      fetch: { ...base.fetch, selected: '', kind: 'none', auto: true },
+    })
+    expect(fetchMenu().textContent).toBe(en.providerAuto)
+    expect(screen.queryByText(en.searchAutoHint)).toBeNull()
+    expect(screen.queryByRole('link', { name: en.searchGuide })).toBeNull()
+  })
+
+  it.each([searchMenu, fetchMenu])('keeps the provider menu open through a failed retry and recovery', (trigger) => {
+    vi.useFakeTimers()
+    try {
+      const failed = { ...shipped(), providersFailed: true }
+      const { actions, store } = renderPage(failed)
+      expect(screen.queryByText(en.providersFailed)).toBeNull()
+      fireEvent.click(trigger())
+      const retry = () => screen.getByRole('menuitem', { name: /Retry/ })
+      expect(retry().textContent).toContain(en.providersFailed)
+      fireEvent.click(retry())
+      const progress = () => screen.getByRole('status', { name: en.providersLoading })
+      act(() => { vi.advanceTimersByTime(799) })
+      expect(progress().closest('button')?.disabled).toBe(true)
+      expect(within(progress()).getByText(en.providersFailed)).toBeTruthy()
+      expect(progress().querySelector('[data-state="ongoing"]')).not.toBeNull()
+      act(() => { vi.advanceTimersByTime(1) })
+      fireEvent.click(retry())
+      act(() => { store.set({ ...failed, providersRetrying: true }) })
+      act(() => { vi.advanceTimersByTime(1200) })
+      expect(progress()).toBeTruthy()
+      act(() => { store.set(shipped()) })
+      expect(screen.queryByRole('status')).toBeNull()
+      expect(trigger().getAttribute('aria-expanded')).toBe('true')
+      expect(actions.retryProviders).toHaveBeenCalledTimes(2)
+      expect(actions.selectProvider).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
     }
-    expect(zh.providersFailed).toBe('无法读取提供方列表，此菜单可能不完整')
-    expect(actions.retryProviders).toHaveBeenCalledTimes(2)
-    expect(searchMenu().textContent).toBe(en.providerDeepSeek)
   })
 
   it('shows no provider list notice while the list read succeeds', () => {

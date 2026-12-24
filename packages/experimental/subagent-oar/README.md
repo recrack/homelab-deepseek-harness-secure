@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-experimental-subagent-oar
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 Compose this experimental provider with the `subagent_oar` tool to delegate standalone text tasks to Codex and Claude Code in the selected workspace. The provider embeds the OAR library, so no separate OAR CLI installation is required. Codex and Claude Code use their installed native CLIs, authentication, and settings.
@@ -159,7 +161,7 @@ Provider results append through the shared subagent service. The [consumer](../t
 - **Unattended permissions:** native permission modes apply without a DSH approval UI. Claude needs a CLI version that supports `--permission-prompts none`; the provider does not expose a tool-restriction feature. OAR records unexpected Codex approval or user-input requests without answering them. If the runtime waits, cancel the task or configure `timeoutMs`.
 - **Startup cancellation:** OAR does not expose immediate cancellation while a session is opening. Cancellation waits for that operation and disposes a late session; an explicitly configured `timeoutMs` starts only after opening succeeds.
 - **Process and history ownership:** OAR handles native processes, and native runtimes can retain transcripts. DSH does not apply its subprocess sandbox or managed descendant cleanup to those processes.
-- **One-shot text:** no continuation, resume, structured output, progress stream, or side-effect rollback is provided. Native changes made before cancellation remain in place.
+- **One-shot text:** no continuation, resume, progress stream, or side-effect rollback is provided. Native changes made before cancellation remain in place.
 
 <a id="dev-note"></a>
 ### Dev Note

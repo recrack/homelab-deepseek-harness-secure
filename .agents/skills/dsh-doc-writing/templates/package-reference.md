@@ -1,6 +1,6 @@
 # Template: package-reference
 
-Use this template for a package whose entry is a Cordis plugin — a service default export or an `apply` function — mounted in a composition. This is the default for `packages/<group>/<pkg>/README.md`. The `session-persistence-jsonl` README is the worked example of this template.
+Use this template for a package whose entry is a Cordis plugin — a service default export or an `apply` function — mounted in a composition. This is the default for `packages/<group>/<pkg>/README.md`. The `session-persistence-jsonl` README pair is the worked example of this template.
 
 ## Frontmatter
 
@@ -15,6 +15,8 @@ kind: "package-reference"
 
 ```markdown
 # @deepseek-ai/dsh-<name>
+
+English | [中文](README.zh.md)
 
 ## Summary
 
@@ -42,13 +44,7 @@ Choose or avoid the package: one paragraph naming the deciding conditions and th
 
 ### Minimal configuration
 
-The smallest mount that works, as a `cordis.yml` snippet, plus the config table:
-
-| Field | Default | Meaning |
-|---|---|---|
-| `<field>` | `<default>` or `required` | One-line meaning |
-
-The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-<name>) is the exhaustive source for every accepted field.
+The smallest mount that works, as a `cordis.yml` snippet showing only the fields a reader needs to start. Do not duplicate a full config field table here; link the generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-<name>) as the single source for every accepted field, default, and constraint.
 
 -----
 
@@ -98,3 +94,4 @@ None.
 - **Fact-check before writing.** Mount the package in a test composition and run every command, config field, default, and behavior claim this README makes. Delete anything you did not reproduce; link the generated config catalog instead of restating fields.
 - **Installation guidance.** A plugin package mounts through `cordis.yml` rows. Only a package declaring `dsh.bundle.patch` installs as a profile layer via `dsh plugin --profile <name> add <package>` — if this package lacks that declaration, say how it mounts in a composition, never `dsh plugin add`.
 - **Model Experience and Known Limitations are gate-owned.** Match the exact headings and per-package forms the two gates enforce; update the gates' audited lists in the same change when behavior moves a package between forms.
+- Re-run `pnpm run verify-translation-pairing --write packages/<group>/<pkg>/README.md` after editing the pair.

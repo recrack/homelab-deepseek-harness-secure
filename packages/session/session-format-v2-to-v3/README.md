@@ -5,6 +5,8 @@ kind: "package-library"
 
 # @deepseek-ai/dsh-session-format-v2-to-v3
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 Restore supported released V2 Sessions as V3 without changing historical request meaning. This page is the single specification for this adjacent edge: what it transforms, preserves, and refuses, followed separately by native V3 admission. The library promotes system prompts into messages, remaps local event references, translates PTC and preset names, and canonicalizes envelopes. Persistence consumes it through the static catalog; the library does not read or publish files.
@@ -165,8 +167,8 @@ The [stage](src/migration.ts) owns synchronous per-artifact sequence maps, messa
 ## Further Exploration
 
 - [Released V1 to V2](../session-format-v1-to-v2/README.md) — frozen preceding conversion and source codec.
-- [System-prompt surface decision](../../../.agents/notes/implemented/architecture/2026-09-02-system-prompt-as-surface-node.md) — prompt ownership and protected-head rationale.
-- [Canonical V3 envelope decision](../../../.agents/notes/implemented/architecture/2026-09-06-v3-canonical-session-envelopes.md) — strict acceptance and validation ownership.
+- [System-prompt package](../../core/system-prompt/README.md) — prompt assembly, `system/message` heads, and section updates.
+- [Sessions subsystem](../../../docs/subsystems/session.md) — canonical `request/header` acceptance and surface envelopes.
 
 -----
 

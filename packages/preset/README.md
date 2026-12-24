@@ -5,6 +5,8 @@ kind: "package-group"
 
 # packages/preset
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 This group declares Agent capabilities through ordinary Cordis configuration and manages selection and runtime revisions. The Host shares the Agent loop; each Agent sees the tools, prompts and skills of its selected revision.
@@ -29,7 +31,6 @@ This group declares Agent capabilities through ordinary Cordis configuration and
 
 - [Scope](../../docs/subsystems/scope.md)
 - [Cordis](../../docs/cordis-primer.md)
-- [Agent preset](../../.agents/notes/implemented/architecture/2026-09-18-declarative-agent-presets.md)
 
 <a id="dev-note"></a>
 ## Dev Note

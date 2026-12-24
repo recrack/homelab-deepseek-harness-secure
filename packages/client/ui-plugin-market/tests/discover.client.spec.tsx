@@ -75,7 +75,8 @@ const LISTING: MarketSearchResult = {
 
 const READY: DiscoverState = {
   status: 'ready', indexes: [{ url: A, title: LISTING.title }, { url: B }], selected: A,
-  listing: { url: A, query: INITIAL_QUERY, status: 'ready', value: LISTING, answered: INITIAL_QUERY, failure: null }, editing: false, draft: '', saving: false, sourceFailure: null,
+  listing: { url: A, query: INITIAL_QUERY, status: 'ready', value: LISTING, answered: INITIAL_QUERY, failure: null },
+  editing: false, draft: '', sourceOptions: { path: '', ref: '' }, saving: false, sourceFailure: null,
 }
 
 function renderTab(state: Partial<DiscoverState> = {}, dictionary: Record<PluginMarketLocaleKey, string> = en) {
@@ -85,7 +86,7 @@ function renderTab(state: Partial<DiscoverState> = {}, dictionary: Record<Plugin
   const actions = {
     ensure: vi.fn(), reload: vi.fn(), select: vi.fn(), search: vi.fn(), more: vi.fn(), refresh: vi.fn(), retry: vi.fn(),
     toggleSources: vi.fn(),
-    editDraft: vi.fn(), addSource: vi.fn(), removeSource: vi.fn(),
+    editDraft: vi.fn(), editSourceOptions: vi.fn(), addSource: vi.fn(), removeSource: vi.fn(),
     loadDetail: vi.fn(), retryDetail: vi.fn(), detailImage: vi.fn(() => undefined),
   }
   const install = vi.fn()
@@ -118,9 +119,46 @@ describe('DiscoverSection', () => {
     expect(actions.ensure).toHaveBeenCalledOnce()
     expect(screen.getByRole('status', { name: en.loading })).toBeTruthy()
     set({ status: 'error' })
-    expect(screen.getByRole('alert').textContent).toBe(en.sourcesFailed)
+    const alert = screen.getByRole('alert')
+    expect(alert.textContent).toBe(en.sourcesFailed)
+    expect(alert.querySelector('[data-state="error"]')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: en.retry }))
     expect(actions.reload).toHaveBeenCalledOnce()
+  })
+
+  it('holds the source retry while loading, reports a repeat failure once and clears on recovery', () => {
+    vi.useFakeTimers()
+    try {
+      const { actions, set } = renderTab({ status: 'error' })
+      const retry = screen.getByRole('button', { name: en.retry })
+      fireEvent.click(retry)
+      set({ status: 'loading' })
+      act(() => { vi.advanceTimersByTime(500) })
+      fireEvent.click(retry)
+      expect(actions.reload).toHaveBeenCalledOnce()
+      expect(retry.getAttribute('aria-busy')).toBe('true')
+      expect(retry.querySelector('[data-state="ongoing"]')).not.toBeNull()
+      expect(screen.queryByRole('status', { name: en.loading })).toBeNull()
+      set({ status: 'error' })
+      expect(screen.getAllByRole('alert')).toHaveLength(2)
+      expect(retry).toHaveProperty('disabled', false)
+      act(() => { vi.advanceTimersByTime(4500) })
+      expect(screen.getAllByRole('alert')).toHaveLength(1)
+      fireEvent.click(retry)
+      set({ status: 'error' })
+      act(() => { vi.advanceTimersByTime(399) })
+      expect(retry).toHaveProperty('disabled', true)
+      act(() => { vi.advanceTimersByTime(1) })
+      expect(screen.getAllByRole('alert')).toHaveLength(2)
+      set({ status: 'loading' })
+      expect(screen.queryByRole('alert')).toBeNull()
+      set({ status: 'error' })
+      fireEvent.click(screen.getByRole('button', { name: en.retry }))
+      set({ status: 'ready', listing: null })
+      expect(screen.queryByRole('alert')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('offers adding a first source when none is configured', () => {
@@ -279,6 +317,40 @@ describe('DiscoverSection', () => {
     openMenu(/^Switch plugin index/)
     pick(en.manageSources)
     expect(actions.toggleSources).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the Raw index title before its GitHub repository on the button and in the menu', () => {
+    const url = 'https://raw.githubusercontent.com/acme/plugins/main/index.json'
+    const other = 'git+ssh://git@github.com/acme/internal.git'
+    const label = 'Alpha index · github:acme/plugins'
+    const { actions } = renderTab({
+      indexes: [{ url, title: LISTING.title }, { url: other, title: 'Internal plugins' }], selected: url,
+      listing: { url, query: INITIAL_QUERY, status: 'ready', value: { ...LISTING, url }, answered: INITIAL_QUERY, failure: null },
+    })
+    const button = screen.getByRole('button', { name: `Switch plugin index, currently ${label}` })
+    expect(within(button).getByText(label)).toBeTruthy()
+    fireEvent.click(button)
+    expect(screen.getByRole('menuitem', { name: label })).toBeTruthy()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'github:acme/internal' }))
+    expect(actions.select).toHaveBeenCalledWith(other)
+  })
+
+  it('distinguishes Git indexes in the same GitHub repository by ref and file path', () => {
+    const url = 'git+https://github.com/acme/plugins.git'
+    const other = 'git+ssh://git@github.com/acme/plugins.git?path=market%2Findex.json&ref=release%2Fstable'
+    const label = 'github:acme/plugins · HEAD:index.json'
+    const otherLabel = 'github:acme/plugins · release/stable:market/index.json'
+    const listing: ListingState = {
+      url, query: INITIAL_QUERY, status: 'ready', value: { ...LISTING, url }, answered: INITIAL_QUERY, failure: null,
+    }
+    const { actions, set } = renderTab({ indexes: [{ url }, { url: other }], selected: url, listing })
+    openMenu(`Switch plugin index, currently ${label}`)
+    expect(screen.getByRole('menuitem', { name: label })).toBeTruthy()
+    fireEvent.click(screen.getByRole('menuitem', { name: otherLabel }))
+    expect(actions.select).toHaveBeenCalledWith(other)
+    set({ selected: other, listing: { ...listing, url: other, value: { ...LISTING, url: other } } })
+    const button = screen.getByRole('button', { name: `Switch plugin index, currently ${otherLabel}` })
+    expect(within(button).getByText(otherLabel)).toBeTruthy()
   })
 
   it('opens an entry page with its source facts and actions, and returns to the list', () => {
@@ -443,6 +515,21 @@ describe('DiscoverSection', () => {
     expect(screen.getByRole('button', { name: 'View Alpha in Installed' })).toBeTruthy()
   })
 
+  it('keeps the index retry visible without a list skeleton until the first results arrive', () => {
+    const empty = { url: A, query: INITIAL_QUERY, value: null, answered: null }
+    const { actions, set } = renderTab({ listing: { ...empty, status: 'error', failure: 'fetch' } })
+    expect(screen.getByRole('alert').textContent).toBe(en.readFailed)
+    expect(screen.queryByRole('status', { name: en.loading })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: en.retry }))
+    expect(actions.retry).toHaveBeenCalledOnce()
+    set({ listing: { ...empty, status: 'loading', failure: null } })
+    expect(screen.getByRole('button', { name: en.retry }).getAttribute('aria-busy')).toBe('true')
+    expect(screen.queryByRole('status', { name: en.loading })).toBeNull()
+    set({ listing: READY.listing })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(names()).toHaveLength(LISTING.entries.length)
+  })
+
   it('keeps the listing beside a failed read, and shows an empty index, a first read, and a refresh in flight', () => {
     const { actions, set } = renderTab()
     set({ listing: { url: A, query: INITIAL_QUERY, status: 'error', value: LISTING, answered: INITIAL_QUERY, failure: 'fetch' } })
@@ -450,10 +537,15 @@ describe('DiscoverSection', () => {
     expect(names()).toHaveLength(6)
     fireEvent.click(screen.getByRole('button', { name: en.retry }))
     expect(actions.retry).toHaveBeenCalledOnce()
+    set({ listing: { url: A, query: INITIAL_QUERY, status: 'loading', value: LISTING, answered: INITIAL_QUERY, failure: null } })
+    expect(screen.getByRole('button', { name: en.retry })).toHaveProperty('disabled', true)
+    set({ listing: READY.listing })
     fireEvent.click(screen.getByRole('button', { name: en.refresh }))
     expect(actions.refresh).toHaveBeenCalledOnce()
     set({ listing: { url: A, query: INITIAL_QUERY, status: 'error', value: LISTING, answered: INITIAL_QUERY, failure: 'changed' } })
     expect(screen.getByRole('alert').textContent).toBe(en.readChanged)
+    expect(screen.getByRole('alert').querySelector('[data-state="error"]')).toBeNull()
+    expect(names()).toHaveLength(6)
     set({ listing: { url: A, query: INITIAL_QUERY, status: 'loading', value: LISTING, answered: INITIAL_QUERY, failure: null } })
     expect(screen.getByRole('button', { name: en.refresh }).hasAttribute('disabled')).toBe(true)
     expect(names()).toHaveLength(6)
@@ -481,6 +573,7 @@ describe('DiscoverSection', () => {
     expect(actions.addSource).toHaveBeenCalledOnce()
     for (const [failure, text] of [
       [{ kind: 'invalid' }, en.sourceInvalid], [{ kind: 'duplicate' }, en.sourceDuplicate],
+      [{ kind: 'invalid-git' }, en.sourceInvalidGit],
       [{ kind: 'unavailable' }, en.sourceUnavailable], [{ kind: 'other', reason: 'boom' }, en.sourceFailed],
     ] as const) {
       set({ sourceFailure: failure })
@@ -492,6 +585,27 @@ describe('DiscoverSection', () => {
     expect(actions.toggleSources).toHaveBeenCalledOnce()
     set({ indexes: [] })
     expect(screen.queryByRole('list', { name: en.sourcesLabel })).toBeNull()
+  })
+
+  it('shows Git file options only for a recognized repository address', () => {
+    const { actions, set } = renderTab({ editing: true, draft: 'https://git.example/acme/plugins' })
+    const dialog = within(screen.getByRole('dialog', { name: en.sourcesTitle }))
+    const address = dialog.getByRole('textbox', { name: en.sourceUrl })
+    const add = dialog.getByRole('button', { name: en.addSource })
+    expect(dialog.queryByRole('combobox')).toBeNull()
+    expect(add.hasAttribute('disabled')).toBe(false)
+    expect(dialog.queryByRole('textbox', { name: en.sourcePath })).toBeNull()
+    expect(dialog.queryByRole('textbox', { name: en.sourceRef })).toBeNull()
+    set({ draft: 'git@github.com:acme/plugins.git' })
+    expect(add.hasAttribute('disabled')).toBe(false)
+    expect(dialog.getByRole('textbox', { name: en.sourceUrl })).toBe(address)
+    fireEvent.change(dialog.getByRole('textbox', { name: en.sourcePath }), { target: { value: 'market/index.json' } })
+    fireEvent.change(dialog.getByRole('textbox', { name: en.sourceRef }), { target: { value: 'main' } })
+    expect(actions.editSourceOptions).toHaveBeenNthCalledWith(1, { path: 'market/index.json' })
+    expect(actions.editSourceOptions).toHaveBeenNthCalledWith(2, { ref: 'main' })
+    set({ draft: 'https://raw.githubusercontent.com/acme/plugins/main/index.json' })
+    expect(dialog.queryByRole('textbox', { name: en.sourcePath })).toBeNull()
+    expect(dialog.queryByRole('textbox', { name: en.sourceRef })).toBeNull()
   })
 
   it('renders the Chinese copy and dates', () => {

@@ -2,6 +2,8 @@
 
 Status: implemented
 
+English | [中文](2026-10-23-store-scoped-image-reads.zh.md)
+
 ## Problem
 
 Historical image loading read the requesting Session and searched its event content for every uncached attachment. The search established that the Session referenced the image; it did not locate the bytes, whose storage path already follows from the content-addressed ID. This added work proportional to history length to each image read. The reported loading delay also involved uploads; this finding alone does not identify all of that delay.
@@ -14,7 +16,7 @@ The Client already holds the message's complete image reference and sends it as 
 
 The response preserves the supplied reference. Its optional `name` and `originalDimensions` are caller-supplied display information and are not verified against the stored object. The Client's existing historical-image cache continues to own per-Session results and object URLs; the Host adds no image-byte cache.
 
-This rule narrows the readers covered by [Session observations](2026-08-25-session-observations-and-projection-owned-client-state.md) and the [history transport activation policy](2026-08-18-session-history-and-event-transport.md). [Workspace file reads](2026-09-05-workspace-files-service.md) keep their own filesystem authorization.
+This rule narrows the readers covered by [Session observations](2026-08-25-session-observations-and-projection-owned-client-state.md) and the [history transport activation policy](../../../../packages/api/session-controller/README.md). [Workspace file reads](../../../../packages/api/workspace-files/README.md) keep their own filesystem authorization.
 
 ## Alternatives considered
 

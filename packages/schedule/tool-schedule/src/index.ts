@@ -16,6 +16,7 @@ import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { delegationDepthOf } from '@deepseek-ai/dsh-subagent'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import type {} from '@deepseek-ai/dsh-workspace'
 import type { GenericCallView, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import {
   DEFAULT_LIST_LIMIT,
@@ -44,6 +45,7 @@ const SESSION_CREATE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   properties: {
+    workspaceId: { type: 'string' },
     cwd: { type: 'string' },
     agentPreset: { type: 'string' },
   },
@@ -327,19 +329,22 @@ async function runForCaller<T, const C extends ScheduleToolError['code']>(
 /**
  * Resolve one model target choice to a delivery destination.
  *
- * A created Session uses the caller's working directory and current composed preset; a preset selection in an
- * empty Session changes that composition without rewriting the Session header.
+ * A created Session uses the caller's project, or the caller's starting directory when the caller belongs to no
+ * project, and the current composed preset; a preset selection in an empty Session changes that composition
+ * without rewriting the Session header.
  * @param agent - Calling root Agent.
  * @param target - Model target choice.
  * @returns Destination request for the Schedule service.
  */
 function targetFor(agent: Agent, target: typeof TARGET_CHOICES[number]): ScheduleTargetRequest {
   if (target === 'this_session') return { kind: 'session', sessionId: agent.session.id }
-  const cwd = agent.session.header.cwd
+  const workspaceId = agent.ctx.get('workspaceRegistry')?.resolveBySession(agent.session.id)?.id
+  const cwd = workspaceId === undefined ? agent.session.header.cwd : undefined
   const agentPreset = agent.ctx.get('agentPresets')?.composedPreset(agent.ctx)
   return {
     kind: target,
     create: {
+      ...(workspaceId === undefined ? {} : { workspaceId }),
       ...(cwd === undefined ? {} : { cwd }),
       ...(agentPreset === undefined ? {} : { agentPreset }),
     },
@@ -363,20 +368,16 @@ export function apply(ctx: Context): void {
  * @param ctx - Scope whose `schedule` service the tools act through.
  */
 function registerScheduleTools(ctx: Context): void {
-  ctx.systemPrompt.section({
-    name: 'tool:schedule',
-    order: ctx.systemPrompt.getSectionOrder('TOOL_SCHEDULE'),
-    text: ({ scope }) => ctx.tools.get('schedule_create', scope) !== undefined
-      || ctx.tools.get('schedule_edit', scope) !== undefined
-      ? MANAGEMENT_AUTHORIZATION
-      : '',
-  })
+  // The create and edit tools share one section that renders while either is available.
+  const guidance = { section: 'tool:schedule', order: 'TOOL_SCHEDULE', text: MANAGEMENT_AUTHORIZATION } as const
 
   // Plugin configuration is fixed for the life of the Host service, so the description is read once.
   const targetDescription = targetHelp(ctx.schedule.deliveryLimits().newSessionIntervalSeconds)
 
   ctx.tools.register(defineTool({
     name: 'schedule_create',
+    host: 'independent',
+    guidance,
     description: CREATE_DESCRIPTION,
     parameters: {
       title: {
@@ -399,6 +400,7 @@ function registerScheduleTools(ctx: Context): void {
 
   ctx.tools.register(defineTool({
     name: 'schedule_list',
+    host: 'independent',
     description: LIST_DESCRIPTION,
     parameters: {
       active: {
@@ -424,6 +426,7 @@ function registerScheduleTools(ctx: Context): void {
 
   ctx.tools.register(defineTool({
     name: 'schedule_view',
+    host: 'independent',
     description: VIEW_DESCRIPTION,
     parameters: {
       id: { type: 'string', required: true, description: 'Task id.' },
@@ -440,6 +443,8 @@ function registerScheduleTools(ctx: Context): void {
 
   ctx.tools.register(defineTool({
     name: 'schedule_edit',
+    host: 'independent',
+    guidance,
     description: EDIT_DESCRIPTION,
     parameters: {
       id: { type: 'string', required: true, description: 'Task id.' },

@@ -1,5 +1,7 @@
 # Shell Executor
 
+English | [中文](shell.zh.md)
+
 The shell execution seam uses [dsh-shell](../../packages/shell/shell) as its Service Definition on `ctx.shell`. The [shell package group](../../packages/shell/README.md) lists its Bash and PowerShell providers and model-facing Consumers. Generic background-job ids, ownership, and controls live in [jobs.md](jobs.md); this seam returns a process handle without job registration. Managed-range mechanics live behind the [subprocess seam](subprocess.md).
 
 Source: [`packages/shell/shell/src/types.ts`](../../packages/shell/shell/src/types.ts)
@@ -120,7 +122,7 @@ interface ShellRunResult {
    * short. Mutually exclusive with {@link aborted}: one fused deadline drives
    * both the timeout and the caller's cancellation, so a timeout and an abort
    * racing before process close report the single first-abort cause, not both
-   * (see the [timeout-library Agent Note](../../../../.agents/notes/implemented/architecture/2026-07-06-timeout-deadline-library.md)).
+   * (see the [deadline rules](../../../util/timeout/README.md)).
    */
   timedOut: boolean
   /**
@@ -231,6 +233,25 @@ interface ShellProcessRead {
 ## The service
 
 `ShellExecutor` owns `resolve`, foreground `run`, background-process `start`, and the `sandboxMode` capability fact. `dsh-bash-local` owns command defaulting, timeout/abort classification, the terminal environment, and the background read merge; managed-range termination, bounded collectors, spill files, credential scrubbing, and disposal quiescence are the [subprocess service](subprocess.md)'s. `dsh-tool-bash` owns model-facing rendering and adapts background handles into the [generic job runtime](jobs.md). `dsh-shell` owns the shell tools' shared exit-status contract: the exported `parseExitStatus`/`ParsedExitStatus` inverts the `[exit code: N]` / `[killed by signal: X]` markers `dsh-tool-bash`'s `renderResult` and `dsh-tool-pwsh`'s `renderPwshResult` append, and both tools' `presentResult` use it to split the rendered text into the terminal card's output body and its exit-status pill.
+
+## Shell program identity
+
+`ShellExecutor.program` describes the executable every command spawns and the calling-contract dialect the executor honors. Executors build argv from this value, and reporting consumers probe the same executable. An executor that cannot describe its program leaves it `undefined`.
+
+```ts type-equiv
+/** Calling-contract dialect an executor implements. */
+type ShellDialect = 'bash' | 'pwsh'
+```
+
+```ts type-equiv
+/** Identity of the shell program a {@link ShellExecutor} runs commands through. */
+interface ShellProgram {
+  /** Calling contract the executor honors. */
+  readonly dialect: ShellDialect
+  /** Executable name or configured path every command spawns. */
+  readonly executable: string
+}
+```
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 

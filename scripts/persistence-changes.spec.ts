@@ -35,6 +35,7 @@ function jsonResult(source: string): { ok: boolean; files: readonly string[] } {
 
 const AUTHORED_PROSE = {
   en: { summary: 'Adds optional metadata.', compatibility: 'Readers may omit the metadata.', verification: 'The focused tests passed.' },
+  zh: { summary: '添加可选元数据。', compatibility: '读取方可省略元数据。', verification: '定向测试通过。' },
 }
 
 function proseFile(root: string): string {
@@ -147,13 +148,13 @@ describe('historical persistence snapshot parsing', () => {
     expect(parseHistoricalPersistenceSnapshot(encodePersistenceSnapshot(complete))).toEqual(complete)
   })
 
-  it.each([':8', ':8:3', '#L8', '#L8-L12'])('rejects source coordinates %s only in historical inventories', (suffix) => {
+  it.each([':8', ':8:3', '#L8', '#L8-L12'])('rejects source coordinates %s in both current and historical inventories', (suffix) => {
     const snapshot = historicalSurface('required')
     const root = snapshot.roots[0]!
     const sources = [`packages/core/example/src/types.ts${suffix}`]
     const complete = { ...snapshot, types: [{ schema: root.schema, digest: root.digest, names: [], sources }] }
-    expect(() => parseHistoricalPersistenceSnapshot(encodePersistenceSnapshot(complete))).toThrow('historical schema sources must omit line numbers')
-    expect(parsePersistenceSnapshot(encodePersistenceSnapshot(complete))).toEqual(complete)
+    expect(() => parseHistoricalPersistenceSnapshot(encodePersistenceSnapshot(complete))).toThrow('schema sources must omit line numbers')
+    expect(() => parsePersistenceSnapshot(encodePersistenceSnapshot(complete))).toThrow('schema sources must omit line numbers')
   })
 
   it('admits optional surface operations only through the historical parser', () => {
@@ -190,7 +191,9 @@ function finalize(root: string, current = inventory({ value: 'number' }, 4)): vo
   const checkpoint = createPersistenceFinalizationCheckpoint(loadPersistenceHistory(root), current)
   mkdirSync(join(root, 'docs/persistence-changes/finalized'))
   writeFileSync(join(root, 'docs/persistence-changes/finalized/v4.json'), JSON.stringify(checkpoint))
-  writeFileSync(join(root, 'docs/session-format-status.md'), '```yaml session-format-finalization\nlatestFinalizedVersion: 4\n```\n')
+  for (const suffix of ['.md', '.zh.md']) {
+    writeFileSync(join(root, `docs/session-format-status${suffix}`), '```yaml session-format-finalization\nlatestFinalizedVersion: 4\n```\n')
+  }
 }
 
 function contents(root: string): Record<string, string> {
@@ -212,7 +215,7 @@ describe('accepted persistence baseline', () => {
     const current = inventory({ value: 'number' }, 4)
     finalize(root, current)
     const metadata = { ...current, roots: [...current.roots].reverse(), types: [{
-      ...current.roots[2]!, names: ['RenamedAlias'], sources: ['packages/example/src/types.ts:99'],
+      ...current.roots[2]!, names: ['RenamedAlias'], sources: ['packages/example/src/moved.ts'],
     }].map(({ schema, digest, names, sources }) => ({ schema, digest, names, sources })) }
     commitCurrent(root, metadata)
     expect(runPersistenceChanges(['--check'], root, () => metadata)).toContain('roots match')
@@ -335,8 +338,10 @@ describe('accepted persistence baseline', () => {
     const original = snapshot.roots.find(root => root.key === replacement.key)!
     writeFileSync(snapshotPath, encodePersistenceSnapshot({ ...snapshot,
       roots: snapshot.roots.map(root => root.key === replacement.key ? replacement : root) }))
-    const path = join(root, `docs/persistence-changes/${FINALIZED_ID}.md`)
-    writeFileSync(path, readFileSync(path, 'utf8').replace(original.digest, replacement.digest))
+    for (const suffix of ['.md', '.zh.md']) {
+      const path = join(root, `docs/persistence-changes/${FINALIZED_ID}${suffix}`)
+      writeFileSync(path, readFileSync(path, 'utf8').replace(original.digest, replacement.digest))
+    }
     expect(() => loadPersistenceHistory(root)).not.toThrow()
     expect(() => verifyPersistenceChanges(root, current)).toThrow(`finalized acknowledgement ${FINALIZED_ID} was removed or changed`)
     const before = contents(root)
@@ -345,15 +350,17 @@ describe('accepted persistence baseline', () => {
     expect(contents(root)).toEqual(before)
   })
 
-  it.each(['missing checkpoint', 'missing status', 'changed status', 'duplicate status', 'invalid checkpoint', 'incomplete roots', 'future checkpoint'] as const)
+  it.each(['missing checkpoint', 'missing status', 'unpaired status', 'duplicate status', 'invalid checkpoint', 'incomplete roots', 'future checkpoint'] as const)
   ('rejects %s instead of silently disabling finalization', (kind) => {
     const root = fixture()
     finalize(root)
     const checkpoint = join(root, 'docs/persistence-changes/finalized/v4.json')
     const status = join(root, 'docs/session-format-status.md')
     if (kind === 'missing checkpoint') rmSync(checkpoint)
-    else if (kind === 'missing status') rmSync(status)
-    else if (kind === 'changed status') writeFileSync(status, readFileSync(status, 'utf8').replace(': 4', ': 5'))
+    else if (kind === 'missing status') {
+      rmSync(status)
+      rmSync(join(root, 'docs/session-format-status.zh.md'))
+    } else if (kind === 'unpaired status') writeFileSync(status, readFileSync(status, 'utf8').replace(': 4', ': 5'))
     else if (kind === 'duplicate status') writeFileSync(status, readFileSync(status, 'utf8').repeat(2))
     else if (kind === 'future checkpoint') writeFileSync(join(root, 'docs/persistence-changes/finalized/v5.json'), readFileSync(checkpoint))
     else {
@@ -381,9 +388,11 @@ function onlyEvent(schema: PersistenceSchemaInventory): PersistenceSchemaInvento
 }
 
 function finishDocuments(root: string, id: string): void {
-  const path = join(root, 'docs/persistence-changes', id + '.md')
-  writeFileSync(path, readFileSync(path, 'utf8').replaceAll('TODO: explain this change.', 'Optional payload metadata preserves the recorded value.')
-    .replaceAll('TODO: record validation evidence.', 'The focused persistence-history tests passed.'))
+  for (const suffix of ['.md', '.zh.md']) {
+    const path = join(root, 'docs/persistence-changes', id + suffix)
+    writeFileSync(path, readFileSync(path, 'utf8').replaceAll('TODO: explain this change.', 'Optional payload metadata preserves the recorded value.')
+      .replaceAll('TODO: record validation evidence.', 'The focused persistence-history tests passed.'))
+  }
 }
 
 function commitCurrent(root: string, schema: PersistenceSchemaInventory): void {
@@ -668,26 +677,16 @@ describe('persistence changes current-tree commands', () => {
     expect(() => runPersistenceChanges(['--record', '2026-09-11-empty', '--decision', 'same-version'], root, () => after)).toThrow('no persistence type changes')
   })
 
-  it('rejects changed machine declarations and unreferenced snapshots', () => {
+  it('rejects changed bilingual machine declarations and unreferenced snapshots', () => {
     const root = fixture()
     baseline(root)
-    const english = join(root, 'docs/persistence-changes', `${BASE_ID}.md`)
-    const original = readFileSync(english, 'utf8')
-    writeFileSync(english, original.replace('baseline: true', 'baseline: false'))
-    expect(() => loadPersistenceHistory(root)).toThrow(/baseline|predecessor/u)
-    writeFileSync(english, original)
+    const chinese = join(root, 'docs/persistence-changes', `${BASE_ID}.zh.md`)
+    const original = readFileSync(chinese, 'utf8')
+    writeFileSync(chinese, original.replace('baseline: true', 'baseline: false'))
+    expect(() => loadPersistenceHistory(root)).toThrow('bilingual machine records differ')
+    writeFileSync(chinese, original)
     writeFileSync(join(root, 'docs/persistence-changes/2026-09-11-orphan.schema.json'), '{}\n')
     expect(() => loadPersistenceHistory(root)).toThrow('unreferenced')
-  })
-
-  it('rejects translated persistence records and pairing sidecars', () => {
-    const root = fixture()
-    baseline(root)
-    writeFileSync(join(root, 'docs/persistence-changes', `${BASE_ID}.zh.md`), 'translation\n')
-    expect(() => loadPersistenceHistory(root)).toThrow('accepts English records only')
-    rmSync(join(root, 'docs/persistence-changes', `${BASE_ID}.zh.md`))
-    writeFileSync(join(root, 'docs/persistence-changes', `${BASE_ID}.i18n.yaml`), 'version: 1\n')
-    expect(() => loadPersistenceHistory(root)).toThrow('accepts English records only')
   })
 
   it('excludes nested historical format documents and schemas from acknowledgements', () => {
@@ -743,7 +742,7 @@ describe('persistence changes current-tree commands', () => {
       () => inventory({ value: 'number' }))).ok).toBe(true)
   })
 
-  it('authors an English record from explicit prose and reports source changes even when generated artifacts are stale', () => {
+  it('authors a complete pair from explicit prose and reports source changes even when generated artifacts are stale', () => {
     const root = fixture()
     baseline(root)
     const after = inventory({ value: 'string', 'label?': 'string' })
@@ -755,8 +754,8 @@ describe('persistence changes current-tree commands', () => {
     const written = jsonResult(runPersistenceChanges(['--record', NEXT_ID, '--decision', 'same-version', '--prose', proseFile(root), '--json'], root, () => after))
     expect(written).toMatchObject({ ok: true, operation: 'record', recordId: NEXT_ID })
     expect(written.files).toEqual([
-      'docs/persistence-schema.json', `docs/persistence-changes/${NEXT_ID}.md`,
-      `docs/persistence-changes/${NEXT_ID}.schema.json`,
+      'docs/persistence-schema.json', `docs/persistence-changes/${NEXT_ID}.md`, `docs/persistence-changes/${NEXT_ID}.zh.md`,
+      `docs/persistence-changes/${NEXT_ID}.i18n.yaml`, `docs/persistence-changes/${NEXT_ID}.schema.json`,
     ])
     expect(written).toMatchObject({ roots: [{ root: 'event:example/value', kind: 'event',
       before: inventory().roots[2]?.digest, after: after.roots[2]?.digest }] })
@@ -795,10 +794,10 @@ describe('persistence changes current-tree commands', () => {
     runPersistenceChanges(['--update', NEXT_ID, '--decision', 'same-version', '--prose', prose], root, () => after)
     expect(runPersistenceChanges(['--check'], root, () => after)).toContain('roots match')
     expect(readFileSync(join(root, `docs/persistence-changes/${NEXT_ID}.md`), 'utf8')).not.toContain('TODO:')
-    const recordPath = join(root, `docs/persistence-changes/${NEXT_ID}.md`)
-    const completed = readFileSync(recordPath, 'utf8')
+    const pairedPaths = ['.md', '.zh.md', '.i18n.yaml'].map(suffix => join(root, `docs/persistence-changes/${NEXT_ID}${suffix}`))
+    const completed = pairedPaths.map(path => readFileSync(path, 'utf8'))
     runPersistenceChanges(['--update', NEXT_ID, '--decision', 'same-version', '--prose', prose], root, () => after)
-    expect(readFileSync(recordPath, 'utf8')).toEqual(completed)
+    expect(pairedPaths.map(path => readFileSync(path, 'utf8'))).toEqual(completed)
     const path = join(root, `docs/persistence-changes/${NEXT_ID}.md`)
     const before = readFileSync(path, 'utf8')
     const invalid = inventory({ value: 'boolean' })
@@ -808,7 +807,8 @@ describe('persistence changes current-tree commands', () => {
     for (const value of [
       { ...AUTHORED_PROSE, extra: 'unsupported' },
       { ...AUTHORED_PROSE, en: { ...AUTHORED_PROSE.en, compatibility: '   ' } },
-      { ...AUTHORED_PROSE, zh: { summary: '添加可选元数据。', compatibility: '读取方可省略元数据。', verification: '定向测试通过。' } },
+      { ...AUTHORED_PROSE, zh: { ...AUTHORED_PROSE.zh, verification: 'TODO: record validation evidence.' } },
+      { ...AUTHORED_PROSE, zh: { ...AUTHORED_PROSE.zh, verification: '```text\nUnpaired code.\n```' } },
     ]) {
       writeFileSync(prose, JSON.stringify(value))
       expect(() => runPersistenceChanges(['--update', NEXT_ID, '--decision', 'same-version', '--prose', prose], root, () => after)).toThrow()
