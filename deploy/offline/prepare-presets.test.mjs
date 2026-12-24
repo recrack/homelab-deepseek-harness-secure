@@ -53,8 +53,9 @@ test('historical PTC and Cordis presets keep tools and wait for external approva
   assert.deepEqual(patches.map(row => row.id), ['preset-standard', 'preset-ptc', 'preset-cordis']);
   for (const patch of patches) {
     const rows = patch.config.plugins;
+    assert.equal(rows.find(row => row.id === 'tool-plugin-market')?.disabled, true);
     assert.ok(rows.some(row => row.id === 'tool-bash'));
-    assert.ok(rows.some(row => row.id === 'delegation'));
+    assert.ok(rows.some(row => row.id === 'tool-subagent'));
     const persona = rows.find(row => row.id === 'persona');
     assert.match(persona.config.suffix, /launch announcement/, patch.id);
     const web = rows.find(row => row.id === 'tool-web');
