@@ -5,6 +5,8 @@ kind: "package-library"
 
 # @deepseek-ai/dsh-output-retention
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 Use `dsh-output-retention` to cap the items or text a tool returns to a model while reporting what was omitted. `ItemRetainer` keeps an ordered head window and can report an exact omitted-item count; `TextRetainer` keeps head, tail, or head-and-tail byte windows without returning invalid UTF-8 cuts. `formatRetentionNotice` adds a consistent omission clause while each tool supplies its own recovery guidance. `truncateWithoutSplittingSurrogatePair` caps a character-budget preview without leaving a lone high surrogate at the cut. Grouping, line numbering, spill files, and provider errors remain tool responsibilities; consumers import this library directly rather than loading it through `cordis.yml`.
@@ -80,6 +82,18 @@ The library standardizes the omission clause (`Omitted 3 items.`) and joins it w
 
 `truncated` is a budget fact: the retainer omitted otherwise-available content because of a cap. It never means the upstream was incomplete — permission failures, skipped binary files, provider partial failures, and unreadable candidates stay in tool-domain fields, never folded into `truncated`.
 
+### How the current tools use it
+
+| Tool | Retainer | What the tool still owns |
+|---|---|---|
+| `glob` | `ItemRetainer`, `head` | Spill-file collection, path mapping, skipped candidates, `incomplete` |
+| `grep` | `ItemRetainer`, `head` | Spill-file collection, per-match preview truncation, grouping, sorting |
+| `bash` | `TextRetainer`, `tail` or `headTail` | Spill files, exit status, signal, timeout, background jobs |
+| `web_fetch` | `TextRetainer`, `head` or `headTail` | Provider and resource caps, error states |
+| `web_search` | `ItemRetainer`, `head` | The "sources capped" notice wording and provider facts |
+
+`read` stays outside this library: its line-window pagination (`offset`/`limit`, line numbers, `totalLines`) is a file-specific renderer that a single omission count cannot represent.
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -88,7 +102,25 @@ The library standardizes the omission clause (`Omitted 3 items.`) and joins it w
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-A producer can reuse its byte buffer after `TextRetainer.push()` returns. The [retention tests](tests/output-retention.spec.ts) exercise both windows after the producer overwrites the input, including when the input is a Node Buffer view.
+The library is built on one separation: it owns the mechanical question of what was kept and what was omitted; tool packages own every business meaning.
+
+### Source map
+
+| File | Role |
+|---|---|
+| [`src/index.ts`](src/index.ts) | `ItemRetainer`, `TextRetainer`, `describeOmitted`, `formatRetentionNotice`, and `truncateWithoutSplittingSurrogatePair` |
+
+### Two retainers, two resource models
+
+`ItemRetainer` bounds ordered logical units and keeps only the first `maxItems`; the caller keeps pushing every observed unit so the omission count is exact. `TextRetainer` bounds bytes with one shared prefix/suffix accumulator: `head` is prefix-only, `tail` is suffix-only, `headTail` is both, and the accumulator holds at most `headBytes + tailBytes + one chunk` in memory, so a large stream does not accumulate unbounded.
+
+### How the budget facts stay honest
+
+`push()` returns `kept` (this unit or chunk fully retained) and `truncated` (anything dropped yet). `finish()` reports omission against the bytes actually returned, so a UTF-8 boundary trim that drops partial-codepoint bytes is counted too — a notice built from the budget alone would overstate the retained text. `describeOmitted` prints a count only for `exact`; `unknown` prints no count because the caller provided none.
+
+### The read-render exclusion
+
+`read`'s `offset`/`limit` pagination is a line-window renderer with its own byte cap over the selected window; a single `Omitted` value cannot represent both sides of that window, so it stays out of this library.
 
 </details>
 
@@ -99,7 +131,7 @@ A producer can reuse its byte buffer after `TextRetainer.push()` returns. The [r
 
 Read these pages when you need the consumers or the boundary decision behind the library.
 
-- [Job tools](../../jobs/tool-jobs/README.md) use a retained text window for job output.
+- [Spill policy](../../spill/spill-policy/README.md) — composes `TextRetainer` for a bounded preview around a spill-file notice.
 - [Spill subsystem](../../../docs/subsystems/spill.md) — the spill vocabulary this library's preview mechanics serve.
 - [File search tool](../../fs/tool-fs-search/README.md) — an `ItemRetainer` consumer collecting full results for spill.
 

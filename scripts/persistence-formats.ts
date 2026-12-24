@@ -9,7 +9,6 @@ import { parseHistoricalPersistenceSnapshot, parsePersistenceSnapshot } from './
 import { persistenceFormatFactArtifacts } from './persistence-format-facts.ts'
 import { canonicalizeSchema, encodePersistenceSnapshot, schemaDigest } from './persistence-schema-model.ts'
 import type { PersistenceSchemaInventory } from './persistence-schema-model.ts'
-import { withoutPersistenceSourceLines } from './persistence-source-metadata.ts'
 
 const DIRECTORY = 'docs/persistence-changes/historical-formats'
 const CURRENT_DOCUMENT = 'docs/persistence-catalog.md'
@@ -139,11 +138,12 @@ export function loadPersistenceFormats(root: string): PersistenceFormats {
   const files = new Set(existsSync(directory) ? readdirSync(directory) : [])
   const expected = new Set<string>()
   for (let version = 0; version < currentVersion; version += 1) {
-    for (const suffix of ['.md', '.schema.json']) {
+    for (const suffix of ['.md', '.zh.md', '.schema.json']) {
       const name = `v${version}${suffix}`
       expected.add(name)
       if (!files.has(name)) throw new Error(`v${version}: missing persistence format artifact ${name}`)
     }
+    expected.add(`v${version}.i18n.yaml`)
   }
   for (const file of files) {
     if (file.startsWith('v') && !expected.has(file)) throw new Error(`unexpected persistence format artifact ${file}`)
@@ -158,9 +158,11 @@ export function loadPersistenceFormats(root: string): PersistenceFormats {
     const document = current ? CURRENT_DOCUMENT : `${DIRECTORY}/v${version}.md`
     const schemaPath = current ? CURRENT_SCHEMA : `${DIRECTORY}/v${version}.schema.json`
     const english = read(document)
+    const chinese = read(document.replace(/\.md$/u, '.zh.md'))
     let record: PersistenceFormatRecord | undefined
     if (!current) {
       const block = machineBlock(english, document)
+      if (block !== machineBlock(chinese, document.replace(/\.md$/u, '.zh.md'))) throw new Error(`v${version}: bilingual machine records differ`)
       record = parseRecord(block, version)
     }
     const inventory = (current ? parsePersistenceSnapshot : parseHistoricalPersistenceSnapshot)(read(schemaPath))
@@ -172,6 +174,7 @@ export function loadPersistenceFormats(root: string): PersistenceFormats {
     }
     const schemaName = current ? 'persistence-schema.json' : `v${version}.schema.json`
     validateDocument(english, schemaName, inventory, document, current)
+    validateDocument(chinese, schemaName, inventory, document.replace(/\.md$/u, '.zh.md'), current)
     entries.push({ version, document, schemaPath, inventory, ...(record === undefined ? {} : { source: record.source }) })
   }
   return { currentVersion, entries }
@@ -188,7 +191,7 @@ function archiveCurrentInventory(root: string, requestedVersion: string): string
   if (existsSync(join(root, path))) throw new Error(`Cannot archive v${version}: ${path} already exists`)
   const inventory = parsePersistenceSnapshot(readFileSync(join(root, CURRENT_SCHEMA), 'utf8'))
   const reachable = validateInventory(inventory, version, true)
-  const archive = withoutPersistenceSourceLines({ ...inventory, types: inventory.types.filter(type => reachable.has(type.digest)) })
+  const archive = { ...inventory, types: inventory.types.filter(type => reachable.has(type.digest)) }
   mkdirSync(join(root, DIRECTORY), { recursive: true })
   writeFileSync(join(root, path), encodePersistenceSnapshot(archive), { flag: 'wx' })
   return `Archived Session format v${version} to ${path}.`

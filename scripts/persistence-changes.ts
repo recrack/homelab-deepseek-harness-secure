@@ -5,24 +5,24 @@ import { basename, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { JSON_SCHEMA, load } from 'js-yaml'
 import {
-  SCHEMA_NODE_KEY_LENGTH, canonicalizeSchema, encodePersistenceSnapshot, renderPersistenceSnapshot,
-  schemaChildren, schemaDigest, schemaTableEntry, serializeSchemaNode,
+  canonicalizeSchema, encodePersistenceSnapshot, schemaDigest,
 } from './persistence-schema-model.ts'
 import { matchingSourceCompatibility, sourceKindGroups, validSourceCompatibility } from './persistence-source-policy.ts'
 import type {
-  CanonicalSchema, PersistenceRoot, PersistenceSchemaInventory, PersistenceType,
-  SchemaNode, SchemaProperty, SchemaTupleElement, SourceCompatibility,
+  CanonicalSchema, PersistenceRoot, PersistenceSchemaInventory, SchemaNode, SchemaTupleElement,
 } from './persistence-schema-model.ts'
 import { extractPersistenceSchema } from './persistence-schema.ts'
 import { persistenceCatalogArtifacts } from './gen-persistence-catalog.ts'
-import { renderPersistenceDocument } from './persistence-artifacts.ts'
+import { renderPersistencePair } from './persistence-artifacts.ts'
 import { loadPersistenceFinalization } from './persistence-finalization.ts'
 import type { PersistenceArtifact } from './persistence-artifacts.ts'
+import { parsePersistenceSnapshot, snapshotReaders } from './persistence-snapshot.ts'
+export { parseHistoricalPersistenceSnapshot, parsePersistenceSnapshot } from './persistence-snapshot.ts'
 
+const { record, keys, array, textValue, bool, digest } = snapshotReaders
 const HISTORY_DIRECTORY = 'docs/persistence-changes'
 const CURRENT_SCHEMA = 'docs/persistence-schema.json'
 const ID_PATTERN = /^\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$/u
-const DIGEST_PATTERN = /^[a-f0-9]{64}$/u
 const EXPLANATION_PLACEHOLDER = 'TODO: explain this change.'
 const EVIDENCE_PLACEHOLDER = 'TODO: record validation evidence.'
 
@@ -37,7 +37,7 @@ export interface PersistenceChange {
   readonly decision: PersistenceDecision
 }
 
-/** A persistence change record with English prose. */
+/** A document's machine record, independent of its translated prose. */
 export interface PersistenceChangeRecord {
   readonly schemaVersion: 1
   readonly id: string
@@ -88,9 +88,10 @@ export interface PersistenceChangeProse {
   readonly verification: string
 }
 
-/** Explicit English prose; the CLI supplies no compatibility or validation claims. */
+/** Explicit bilingual prose; the CLI supplies no compatibility or validation claims. */
 export interface PersistenceChangeProsePair {
   readonly en: PersistenceChangeProse
+  readonly zh: PersistenceChangeProse
 }
 
 interface ReportedChange extends PersistenceTypeChange {
@@ -136,231 +137,10 @@ export interface PersistenceHistory {
   readonly tips: ReadonlyMap<string, Tip>
 }
 
-function record(value: unknown, label: string): Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${label} must be an object`)
-  return value as Record<string, unknown>
-}
-
-function keys(value: Record<string, unknown>, expected: readonly string[], label: string, optional: readonly string[] = []): void {
-  const missing = expected.find(key => !Object.hasOwn(value, key))
-  const unexpected = Object.keys(value).find(key => !expected.includes(key) && !optional.includes(key))
-  if (missing !== undefined || unexpected !== undefined) throw new Error(`${label}: ${missing === undefined ? `unknown field ${unexpected}` : `missing field ${missing}`}`)
-}
-
-function array(value: unknown, label: string): unknown[] {
-  if (!Array.isArray(value)) throw new Error(`${label} must be an array`)
-  return value
-}
-
-function textValue(value: unknown, label: string): string {
-  if (typeof value !== 'string' || value.length === 0) throw new Error(`${label} must be a non-empty string`)
-  return value
-}
-
-function bool(value: unknown, label: string): boolean {
-  if (typeof value !== 'boolean') throw new Error(`${label} must be boolean`)
-  return value
-}
-
 function identifier(value: unknown, label: string): string {
   const id = textValue(value, label)
   if (!ID_PATTERN.test(id)) throw new Error(`${label} must be YYYY-MM-DD-slug`)
   return id
-}
-
-function digest(value: unknown, label: string): string {
-  const result = textValue(value, label)
-  if (!DIGEST_PATTERN.test(result)) throw new Error(`${label} must be a SHA-256 digest`)
-  return result
-}
-
-function parseNode(value: unknown, label: string, formatVersion: 1 | 2, ref: (value: unknown) => number): SchemaNode {
-  const node = record(value, label)
-  switch (node.kind) {
-    case 'primitive':
-      keys(node, ['kind', 'type'], label)
-      if (!['null', 'boolean', 'number', 'string', 'never'].includes(String(node.type))) throw new Error(`${label}: invalid primitive`)
-      return { kind: 'primitive', type: node.type as Extract<SchemaNode, { kind: 'primitive' }>['type'] }
-    case 'literal':
-      keys(node, ['kind', 'value'], label)
-      if (!['string', 'boolean', 'number'].includes(typeof node.value)
-        || typeof node.value === 'number' && !Number.isFinite(node.value)) throw new Error(`${label}: invalid literal`)
-      return { kind: 'literal', value: node.value as string | number | boolean }
-    case 'opaque':
-      keys(node, ['kind', 'reason'], label)
-      if (!['any', 'unknown'].includes(String(node.reason))) throw new Error(`${label}: invalid opaque reason`)
-      return { kind: 'opaque', reason: node.reason as 'any' | 'unknown' }
-    case 'array':
-      keys(node, ['kind', 'element'], label)
-      return { kind: 'array', element: ref(node.element) }
-    case 'tuple':
-      keys(node, ['kind', 'elements'], label)
-      return { kind: 'tuple', elements: array(node.elements, label).map((rawElement): SchemaTupleElement => {
-        const element = record(rawElement, label)
-        keys(element, ['type', 'optional', 'rest'], label)
-        return { type: ref(element.type), optional: bool(element.optional, label), rest: bool(element.rest, label) }
-      }) }
-    case 'object': {
-      keys(node, ['kind', 'properties', 'indices'], label)
-      const names = new Set<string>()
-      const properties = array(node.properties, label).map((rawProperty): SchemaProperty => {
-        const property = record(rawProperty, label)
-        keys(property, ['name', 'type', 'optional'], label, formatVersion === 2 ? ['compatibility'] : [])
-        if (typeof property.name !== 'string') throw new Error(`${label}: property name must be a string`)
-        const name = property.name
-        if (names.has(name)) throw new Error(`${label}: duplicate property ${name}`)
-        names.add(name)
-        return { name, type: ref(property.type), optional: bool(property.optional, label),
-          ...(property.compatibility === undefined ? {} : { compatibility: parseCompatibility(property.compatibility, label) }) }
-      })
-      const indices = array(node.indices, label).map((rawIndex) => {
-        const entry = record(rawIndex, label)
-        keys(entry, ['key', 'value'], label)
-        return { key: ref(entry.key), value: ref(entry.value) }
-      })
-      return { kind: 'object', properties, indices }
-    }
-    case 'union':
-      keys(node, ['kind', 'types'], label)
-      if (array(node.types, label).length === 0) throw new Error(`${label}: empty union`)
-      return { kind: 'union', types: (node.types as unknown[]).map(ref) }
-    default:
-      throw new Error(`${label}: unknown schema node kind ${String(node.kind)}`)
-  }
-}
-
-function parseCompatibility(value: unknown, label: string): SourceCompatibility {
-  const policy = record(value, `${label} source compatibility`)
-  keys(policy, ['version', 'policy', 'binding', 'discriminator', 'unknownKinds', 'attributionKinds'], label)
-  if (policy.version !== 1 || policy.policy !== 'session-source-attribution'
-    || (policy.binding !== 'session.user-message.source' && policy.binding !== 'session.developer-message.source')
-    || policy.discriminator !== 'kind' || policy.unknownKinds !== 'preserve') {
-    throw new Error(`${label}: unsupported source compatibility policy`)
-  }
-  return { version: 1, policy: 'session-source-attribution', binding: policy.binding, discriminator: 'kind', unknownKinds: 'preserve',
-    attributionKinds: array(policy.attributionKinds, label).map(kind => textValue(kind, label)) }
-}
-
-/** Parse the committed current inventory or an enforced acknowledgement snapshot.
- * @param text - JSON text in the layout written by encodePersistenceSnapshot.
- * @returns the validated inventory with canonical graphs.
- */
-export function parsePersistenceSnapshot(text: string): PersistenceSchemaInventory {
-  return parseSnapshot(text, false)
-}
-
-/** Parse a historical inventory with path-only source references and optional surface operations.
- * @param text - JSON text captured from a historical source tree.
- * @returns the validated inventory; current acknowledgements use the strict parser.
- */
-export function parseHistoricalPersistenceSnapshot(text: string): PersistenceSchemaInventory {
-  return parseSnapshot(text, true)
-}
-
-function parseSnapshot(text: string, historical: boolean): PersistenceSchemaInventory {
-  const parsed: unknown = JSON.parse(text)
-  const input = record(parsed, 'schema inventory')
-  keys(input, ['formatVersion', 'roots', 'types', 'nodes'], 'schema inventory')
-  const formatVersion = input.formatVersion
-  if (formatVersion !== 1 && formatVersion !== 2) throw new Error('unsupported persistence schema normalization version')
-  const table = record(input.nodes, 'schema nodes')
-  const nodeKeys = Object.keys(table)
-  const positions = new Map(nodeKeys.map((key, index) => [key, index]))
-  const position = (value: unknown, label: string): number => {
-    const found = typeof value === 'string' ? positions.get(value) : undefined
-    if (found === undefined) throw new Error(`${label} references an unknown schema node`)
-    return found
-  }
-  const graph = nodeKeys.map(key =>
-    parseNode(table[key], `schema node ${key}`, formatVersion, value => position(value, `schema node ${key}`)))
-  for (const [index, key] of nodeKeys.entries()) {
-    const node = graph[index] as SchemaNode
-    if (node.kind === 'object') {
-      for (const property of node.properties) {
-        if (property.compatibility !== undefined && !validSourceCompatibility(graph, node, property)) {
-          throw new Error(`schema node ${key}: invalid source compatibility binding or attribution kinds`)
-        }
-      }
-    }
-    const [canonicalKey, canonical] = schemaTableEntry(graph, index)
-    if (canonicalKey !== key) throw new Error(`schema node ${key}: key does not match its subgraph digest`)
-    if (JSON.stringify(canonical) !== JSON.stringify(table[key])) throw new Error(`schema node ${key}: node is not canonical`)
-  }
-  const used = new Set<number>()
-  const graphOf = (graphDigest: string, label: string): CanonicalSchema => {
-    const prefix = graphDigest.slice(0, SCHEMA_NODE_KEY_LENGTH)
-    const index = positions.get(prefix)
-    if (index === undefined) throw new Error(`${label}: no schema node for digest prefix ${prefix}`)
-    const pending = [index]
-    while (pending.length > 0) {
-      const next = pending.pop() as number
-      if (used.has(next)) continue
-      used.add(next)
-      pending.push(...schemaChildren(graph[next] as SchemaNode))
-    }
-    const schema = canonicalizeSchema(graph, index)
-    if (graphDigest !== schemaDigest(schema)) throw new Error(`${label}: schema digest mismatch`)
-    return schema
-  }
-  const names = new Set<string>()
-  const roots = array(input.roots, 'schema roots').map((rawRoot): PersistenceRoot => {
-    const root = record(rawRoot, 'schema root')
-    keys(root, ['key', 'kind', 'digest'], 'schema root', ['event', 'surface'])
-    const key = textValue(root.key, 'root key')
-    if (names.has(key)) throw new Error(`duplicate schema root ${key}`)
-    names.add(key)
-    if (root.kind === 'event') {
-      if (key !== `event:${textValue(root.event, 'event name')}`) throw new Error(`invalid event root key ${key}`)
-      bool(root.surface, 'event surface membership')
-    } else if ((root.kind !== 'header' || !['SessionHeader', 'JsonlHeaderLine'].includes(key))
-      && (root.kind !== 'envelope' || key !== 'SessionEventEnvelope')) throw new Error(`invalid schema root ${key}`)
-    if (root.kind !== 'event' && (root.event !== undefined || root.surface !== undefined)) throw new Error(`${key}: non-event metadata`)
-    const schema = graphOf(digest(root.digest, `${key} digest`), key)
-    if (root.kind === 'event') validateEventMetadata(schema, String(root.event), root.surface === true, historical)
-    return root.kind === 'event'
-      ? { key, kind: 'event', event: root.event as string, surface: root.surface as boolean, digest: root.digest as string, schema }
-      : { key, kind: root.kind, digest: root.digest as string, schema }
-  })
-  const types = array(input.types, 'schema types').map((rawType): PersistenceType => {
-    const type = record(rawType, 'schema type')
-    keys(type, ['digest', 'names', 'sources'], 'schema type')
-    const typeDigest = digest(type.digest, 'shared digest')
-    const schema = graphOf(typeDigest, `shared schema ${typeDigest}`)
-    const typeNames = array(type.names, 'type names').map(name => textValue(name, 'type name'))
-    const sources = array(type.sources, 'type sources').map((source) => {
-      const location = textValue(source, 'type source')
-      if (historical && /:\d+(?::\d+)?$|#L\d+(?:-L\d+)?$/u.test(location)) {
-        throw new Error('historical schema sources must omit line numbers')
-      }
-      return location
-    })
-    return { digest: typeDigest, schema, names: typeNames, sources }
-  })
-  const orphan = nodeKeys.find((_, index) => !used.has(index))
-  if (orphan !== undefined) throw new Error(`schema node ${orphan} is not reachable from any root or type`)
-  const inventory: PersistenceSchemaInventory = { formatVersion, roots, types }
-  const serialized = new Map(nodeKeys.map((key, index) =>
-    [key, serializeSchemaNode(graph[index] as SchemaNode, child => nodeKeys[child] as string)]))
-  if (renderPersistenceSnapshot(inventory, serialized) !== text) throw new Error('schema inventory is not in canonical layout')
-  return inventory
-}
-
-function validateEventMetadata(schema: CanonicalSchema, event: string, surface: boolean, historical: boolean): void {
-  const pending = [0]
-  const visited = new Set<number>()
-  while (pending.length > 0) {
-    const index = pending.pop() as number
-    if (visited.has(index)) continue
-    visited.add(index)
-    const node = schema.nodes[index] as SchemaNode
-    if (node.kind === 'union') { pending.push(...node.types); continue }
-    if (node.kind !== 'object') throw new Error(`${event}: event schema must be an object`)
-    const tag = node.properties.find(property => property.name === 'type')
-    const value = tag === undefined ? undefined : schema.nodes[tag.type]
-    if (tag?.optional !== false || value?.kind !== 'literal' || value.value !== event) throw new Error(`${event}: event schema type does not match its root`)
-    const operation = node.properties.find(property => property.name === 'surfaceOp')
-    if (surface ? operation === undefined || !historical && operation.optional : operation !== undefined) throw new Error(`${event}: surface metadata does not match its schema`)
-  }
 }
 
 function subDigest(schema: CanonicalSchema, node: number): string {
@@ -658,9 +438,7 @@ function readPersistenceEntries(root: string, allowIncompleteId?: string): Persi
   const directory = join(root, HISTORY_DIRECTORY)
   if (!existsSync(directory)) throw new Error('persistence history is missing; use pnpm run persistence-changes --baseline ID for explicit initialization')
   const files = readdirSync(directory).sort()
-  const translations = files.filter(file => file.endsWith('.zh.md') || file.endsWith('.i18n.yaml'))
-  if (translations.length > 0) throw new Error(`persistence history accepts English records only: ${translations.join(', ')}`)
-  const documents = files.filter(file => file.endsWith('.md') && file !== 'README.md' && file !== 'AGENTS.md')
+  const documents = files.filter(file => file.endsWith('.md') && !file.endsWith('.zh.md') && file !== 'README.md' && file !== 'AGENTS.md')
   const snapshots = new Set(files.filter(file => file.endsWith('.schema.json')))
   const entries = documents.map((filename) => {
     const source = readFileSync(join(directory, filename), 'utf8').replaceAll('\r\n', '\n')
@@ -669,9 +447,13 @@ function readPersistenceEntries(root: string, allowIncompleteId?: string): Persi
     const snapshotName = `${change.id}.schema.json`
     if (!snapshots.delete(snapshotName)) throw new Error(`${filename}: missing schema snapshot ${snapshotName}`)
     const snapshot = parsePersistenceSnapshot(readFileSync(join(directory, snapshotName), 'utf8').replaceAll('\r\n', '\n'))
-    const blocks = [...source.matchAll(/^```yaml persistence-change[^\S\n]*\n([\s\S]*?)^```[^\S\n]*$/gmu)]
-    if (blocks.length !== 1) throw new Error(`${filename}: expected exactly one persistence-change machine record`)
-    if (!allowIncomplete && (source.includes(EXPLANATION_PLACEHOLDER) || source.includes(EVIDENCE_PLACEHOLDER))) throw new Error(`${filename}: complete compatibility and verification prose`)
+    const translatedName = `${change.id}.zh.md`
+    if (!files.includes(translatedName)) throw new Error(`${filename}: missing Chinese counterpart`)
+    const translated = readFileSync(join(directory, translatedName), 'utf8').replaceAll('\r\n', '\n')
+    const englishBlock = source.match(/^```yaml persistence-change[^\S\n]*\n([\s\S]*?)^```[^\S\n]*$/mu)?.[1]
+    const chineseBlocks = [...translated.matchAll(/^```yaml persistence-change[^\S\n]*\n([\s\S]*?)^```[^\S\n]*$/gmu)]
+    if (chineseBlocks.length !== 1 || chineseBlocks[0]?.[1] !== englishBlock) throw new Error(`${filename}: bilingual machine records differ`)
+    if (!allowIncomplete && (translated.includes(EXPLANATION_PLACEHOLDER) || translated.includes(EVIDENCE_PLACEHOLDER))) throw new Error(`${translatedName}: complete compatibility and verification prose`)
     return { record: change, snapshot }
   })
   if (snapshots.size !== 0) throw new Error(`unreferenced persistence schema snapshot: ${[...snapshots].join(', ')}`)
@@ -746,42 +528,43 @@ function machineBlock(change: PersistenceChangeRecord): string {
     ...change.changes.flatMap(item => [`  - root: ${JSON.stringify(item.root)}`, `    previous: ${item.previous === null ? 'null' : JSON.stringify(item.previous)}`, `    after: ${item.after === null ? 'null' : JSON.stringify(item.after)}`, `    decision: ${item.decision}`]), '```'].join('\n')
 }
 
-function scaffold(change: PersistenceChangeRecord, prose?: PersistenceChangeProse): string {
-  return ['---', `description: ${JSON.stringify('Records a persistence type transition and its compatibility acknowledgement.')}`, 'kind: persistence-change', '---', '',
-    `# ${change.id}`, '',
-    '## Summary', '', prose?.summary ?? EXPLANATION_PLACEHOLDER, '', '## Table of Contents', '',
-    '- [Declaration](#declaration)', '- [Compatibility](#compatibility)', '- [Verification](#verification)', '- [Dev Note](#dev-note)', '',
-    '<a id="declaration"></a>', '## Declaration', '', machineBlock(change), '',
-    '<a id="compatibility"></a>', '## Compatibility', '', prose?.compatibility ?? EXPLANATION_PLACEHOLDER, '',
-    '<a id="verification"></a>', '## Verification', '', prose?.verification ?? EVIDENCE_PLACEHOLDER, '', '<a id="dev-note"></a>', '## Dev Note', '', 'None.', ''].join('\n')
+function scaffold(change: PersistenceChangeRecord, chinese: boolean, prose?: PersistenceChangeProse): string {
+  const summary = chinese ? '概述' : 'Summary'
+  const compatibility = chinese ? '兼容性' : 'Compatibility'
+  const verification = chinese ? '验证' : 'Verification'
+  return ['---', `description: ${JSON.stringify(chinese ? '记录持久化类型更改及其兼容性确认。' : 'Records a persistence type transition and its compatibility acknowledgement.')}`, 'kind: persistence-change', '---', '',
+    `# ${change.id}`, '', chinese ? `[English](${change.id}.md) | 中文` : `English | [中文](${change.id}.zh.md)`, '',
+    `## ${summary}`, '', prose?.summary ?? EXPLANATION_PLACEHOLDER, '', '## ' + (chinese ? '目录' : 'Table of Contents'), '',
+    `- [${chinese ? '声明' : 'Declaration'}](#declaration)`, `- [${compatibility}](#compatibility)`, `- [${verification}](#verification)`, `- [${chinese ? '开发备注' : 'Dev Note'}](#dev-note)`, '',
+    '<a id="declaration"></a>', `## ${chinese ? '声明' : 'Declaration'}`, '', machineBlock(change), '',
+    '<a id="compatibility"></a>', `## ${compatibility}`, '', prose?.compatibility ?? EXPLANATION_PLACEHOLDER, '',
+    '<a id="verification"></a>', `## ${verification}`, '', prose?.verification ?? EVIDENCE_PLACEHOLDER, '', '<a id="dev-note"></a>', `## ${chinese ? '开发备注' : 'Dev Note'}`, '', chinese ? '无。' : 'None.', ''].join('\n')
 }
 
 /** Parse explicit authored prose without supplying compatibility or validation claims.
  * @param value - decoded JSON supplied through --prose.
- * @returns complete English section text.
+ * @returns complete English and Chinese section text.
  */
 export function parsePersistenceProse(value: unknown): PersistenceChangeProsePair {
   const pair = record(value, 'persistence prose')
-  keys(pair, ['en'], 'persistence prose')
-  const sections = record(pair.en, 'persistence prose en')
-  keys(sections, ['summary', 'compatibility', 'verification'], 'persistence prose en')
-  const prose = {
-    summary: textValue(sections.summary, 'en.summary'),
-    compatibility: textValue(sections.compatibility, 'en.compatibility'),
-    verification: textValue(sections.verification, 'en.verification'),
-  }
-  for (const [name, text] of Object.entries(prose)) {
-    if (text.trim().length === 0 || text.includes(EXPLANATION_PLACEHOLDER) || text.includes(EVIDENCE_PLACEHOLDER)) {
-      throw new Error(`en.${name} requires authored prose without scaffold placeholders`)
+  keys(pair, ['en', 'zh'], 'persistence prose')
+  for (const locale of ['en', 'zh']) {
+    const sections = record(pair[locale], `persistence prose ${locale}`)
+    keys(sections, ['summary', 'compatibility', 'verification'], `persistence prose ${locale}`)
+    for (const [name, value] of Object.entries(sections)) {
+      const text = textValue(value, `${locale}.${name}`)
+      if (text.trim().length === 0 || text.includes(EXPLANATION_PLACEHOLDER) || text.includes(EVIDENCE_PLACEHOLDER)) {
+        throw new Error(`${locale}.${name} requires authored prose without scaffold placeholders`)
+      }
     }
   }
-  return { en: prose }
+  return pair as unknown as PersistenceChangeProsePair
 }
 
-function updateDocument(source: string, change: PersistenceChangeRecord, prose?: PersistenceChangeProse): string {
+function updateDocument(source: string, change: PersistenceChangeRecord, chinese: boolean, prose?: PersistenceChangeProse): string {
   source = source.replace(/^```yaml persistence-change[^\S\n]*\n[\s\S]*?^```[^\S\n]*$/mu, machineBlock(change))
   if (prose === undefined) return source
-  const headings = ['Summary', 'Compatibility', 'Verification']
+  const headings = chinese ? ['概述', '兼容性', '验证'] : ['Summary', 'Compatibility', 'Verification']
   for (const [index, text] of [prose.summary, prose.compatibility, prose.verification].entries()) {
     const lines = source.split('\n')
     const heading = `## ${headings[index]}`
@@ -864,11 +647,17 @@ function executeCommand(
   })) }
   const snapshot: PersistenceSchemaInventory = { formatVersion: current.formatVersion, roots, types: [] }
   validatePersistenceHistory([...prior, { record: change, snapshot }])
-  const english = existing === undefined ? scaffold(change, prose?.en)
-    : updateDocument(readFileSync(join(directory, `${id}.md`), 'utf8'), change, prose?.en)
+  const document = (chinese: boolean): string => {
+    const supplied = chinese ? prose?.zh : prose?.en
+    return existing === undefined ? scaffold(change, chinese, supplied)
+      : updateDocument(readFileSync(join(directory, `${id}${chinese ? '.zh' : ''}.md`), 'utf8'), change, chinese, supplied)
+  }
+  const english = document(false)
+  const chinese = document(true)
   parseDocument(english, `${id}.md`, prose === undefined && existing === undefined)
+  parseDocument(chinese, `${id}.md`, prose === undefined && existing === undefined)
   const recordFiles = [
-    ...renderPersistenceDocument(`${HISTORY_DIRECTORY}/${id}.md`, english),
+    ...renderPersistencePair(root, `${HISTORY_DIRECTORY}/${id}.md`, english, chinese),
     { path: `${HISTORY_DIRECTORY}/${id}.schema.json`, content: encodePersistenceSnapshot(snapshot) },
   ]
   if (!update && recordFiles.some(file => existsSync(join(root, file.path)))) throw new Error(`${id}: acknowledgement file already exists`)
@@ -876,11 +665,11 @@ function executeCommand(
   for (const file of outputs) mkdirSync(resolve(root, file.path, '..'), { recursive: true })
   for (const file of outputs) writeFileSync(resolve(root, file.path), file.content, { flag: recordFiles.includes(file) && !update ? 'wx' : 'w' })
   const completion = baseline
-    ? 'Complete the Summary, Compatibility, and Verification sections with --update ID --decision DECISION --prose FILE.'
+    ? 'Complete both record documents and refresh their translation pairing.'
     : `Complete the compatibility and verification prose with --update ${id} --decision ${decision} --prose FILE.`
   const message = existing === undefined && prose === undefined
     ? `Created ${HISTORY_DIRECTORY}/${id}.md and paired schema files. ${completion}`
-    : `${update ? 'Updated' : 'Created'} ${HISTORY_DIRECTORY}/${id}.md; schema artifacts are current.`
+    : `${update ? 'Updated' : 'Created'} ${HISTORY_DIRECTORY}/${id}.md; schema artifacts and bilingual pairing are current.`
   return { schemaVersion: 1, ok: true, operation, recordId: id, message,
     changes: differences,
     roots: rootTransitions(history, current), files: outputs.map(file => file.path) }

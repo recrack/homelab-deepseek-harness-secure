@@ -5,6 +5,8 @@ kind: "package-library"
 
 # @deepseek-ai/dsh-typert-generator
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 `dsh-typert-generator` lets maintainers turn public TypeScript types into build artifacts and compiler-independent models. Packages opt in through the `./typert` and optional `./client/typert` exports, and generation rejects declarations, publish lists, Remote exports, or Zod projections that it cannot represent correctly. Repository builds emit executable schema factories and matching declarations, while tools can call `WorkspaceAnalyzer` for inspection or catalog generation without publishing artifacts. Generation runs only at build time and never in a live agent session.
@@ -134,7 +136,6 @@ Read these pages when the package-level contract is not enough; they move from t
 - [Typert protocol](../protocol/README.md) — the declarations generated artifacts extend and consume.
 - [Typert registry](../registry/README.md) — the runtime store the emitted artifacts feed.
 - [API Gateway reference](../../../docs/api-gateway.md) — how generated Remote descriptors are invoked end to end.
-- [Compiler-independent model Agent Note](../../../.agents/notes/implemented/architecture/2026-07-27-compiler-independent-typert-model.md) — the model design, alternatives, and consequences.
 
 -----
 

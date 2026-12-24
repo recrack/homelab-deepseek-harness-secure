@@ -29,7 +29,7 @@ export const COVERAGE_EXEMPT_ENV = 'DSH_COVERAGE_EXEMPT_HEAVY'
 export const coverageExemptHeavySuites: readonly CoverageExemptSuite[] = [
   // Typert src is threshold-excluded; compiler analysis runs uninstrumented.
   // The generator's tools-catalog registry and
-  // tool-cordis imports are fully covered by those packages' own tests.
+  // cordis-host-runner imports are fully covered by those packages' own tests.
   {
     filter: 'packages/typert/',
     exclude: 'packages/typert/*/tests/**',
@@ -54,8 +54,8 @@ export const coverageExemptHeavySuites: readonly CoverageExemptSuite[] = [
   { filter: 'scripts/persistence-epoch-header.spec.ts', exclude: 'scripts/persistence-epoch-header.spec.ts' },
   { filter: 'scripts/gen-client-catalog.spec.ts', exclude: 'scripts/gen-client-catalog.spec.ts' },
   // Built-artifact proof. Packer/runtime src is threshold-excluded, and the
-  // suite self-skips on unbuilt checkouts; the post-merge Linux suite starts
-  // this uninstrumented gate after its build gate, so
+  // suite self-skips on unbuilt checkouts; the serial-windows complete
+  // reference still starts this uninstrumented gate after its build gate, so
   // the assertions execute against complete real artifacts there.
   {
     filter: 'packages/experimental/webworker-packer/tests/image-loadable.spec.ts',

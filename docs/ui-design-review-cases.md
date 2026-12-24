@@ -4,6 +4,8 @@ description: "Design judgment for DSH: alignment, spatial grouping, hierarchy, s
 
 # UI design principles and review cases
 
+English | [中文](ui-design-review-cases.zh.md)
+
 ## Summary
 
 Consult the relevant cases when a design relationship is unclear. Ordinary changes inspect affected relationships in page/modal context; they do not require every case, an inventory or a full-page audit. The whole-interface review sections apply when a comprehensive review is explicitly requested. Examples explain transferable principles rather than coverage. See the [review cookbook](cookbook/reviewing-ui-design.md) for optional detailed methods and the owning workflow for effort levels.
@@ -303,7 +305,7 @@ Typography participates in geometry: compare text starts, baselines and line box
 <a id="case-search-color"></a>
 ### Example C1: Color emphasis within one information unit
 
-**Scene and relationship.** Compare the empty automation search with the expanded sidebar search. Both pair a magnifier with a prompt, but one makes the icon darker and the other makes the text darker.
+**Scene and relationship.** Compare the empty automation search with the expanded sidebar search. Both pair a magnifier with a prompt, but one makes the icon darker and the other makes the text darker. A model submenu can make the same mistake by pairing a tertiary value with a primary-colored chevron.
 
 **Correction and acceptance.** Give the empty-field prompt one foreground role, including the leading icon. Compare computed color, opacity, disabled styling, and the background together; two identical color tokens can still differ after an ancestor fades one child. Test empty, typed, focused, disabled, light, and dark variants. Typed query text and an independently actionable clear button need not use the placeholder's weaker role. A submenu value and its trailing chevron also form one value: a muted model name with a darker chevron fails that relationship even when their geometry is correct.
 

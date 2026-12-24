@@ -9,22 +9,32 @@ import {
   createEveryScheduleRecord,
   createWeeklyScheduleRecord,
 } from '../src/domain.ts'
+import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import type { ScheduleId } from '../src/types.ts'
 import { createRRuleScheduleRecord } from '../src/domain.ts'
 import { scheduleDomain, scheduleTaskSchema } from '../src/storage.ts'
 import { agentFor, boundTask, gatedScheduleBackend, harness, seededTask, seedTasks, storedSession, type HarnessAgent } from './harness.ts'
 import { MemoryMediaPool } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const active: Awaited<ReturnType<typeof harness>>[] = []
+const beforeDispose: (() => Promise<void>)[] = []
 const once = 'DTSTART:20260916T010000Z\nRRULE:FREQ=DAILY;COUNT=1'
 const daily = 'DTSTART:20260916T010000Z\nRRULE:FREQ=DAILY'
 
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime('2026-09-16T00:00:00Z') })
 afterEach(async () => {
-  await Promise.all(active.splice(0).map(test => test.ctx.fiber.dispose()))
-  vi.restoreAllMocks()
-  vi.useRealTimers()
+  try {
+    await Promise.all(beforeDispose.splice(0).map(cleanup => cleanup()))
+  } finally {
+    try {
+      await Promise.all(active.splice(0).map(test => test.ctx.fiber.dispose()))
+    } finally {
+      vi.restoreAllMocks()
+      vi.useRealTimers()
+    }
+  }
 })
 
 async function setup() {
@@ -167,6 +177,25 @@ it('keeps a pending per-run Session identity across descriptive edits and drops 
   expect(test.createSession).toHaveBeenLastCalledWith({ sessionId: expect.any(String) as string, cwd: '/other' })
 })
 
+it.each(['new_once', 'new'] as const)('stores a %s target that names an existing Workspace and rejects one that names none', async (kind) => {
+  const test = await setup()
+  const project = brandString<WorkspaceId>('project')
+  const request = (workspaceId: WorkspaceId) => ({
+    title: 'Placed', prompt: 'Prompt', timing: { kind: 'rrule', rrule: daily }, target: { kind, create: { workspaceId } },
+  } as const)
+  // Without a Workspace registry no Workspace exists.
+  await expect(test.service.remoteCreate(request(project))).rejects.toMatchObject({
+    code: 'schedule/input-invalid', message: 'target project "project" does not exist.', details: { code: 'invalid_rule' },
+  })
+  test.ctx.provide('workspaceRegistry', { get: (id: WorkspaceId) => id === project ? { id } : undefined, archivedSessionIds: [] })
+  await expect(test.service.remoteCreate(request(brandString<WorkspaceId>('gone')))).rejects.toMatchObject({
+    code: 'schedule/input-invalid', message: 'target project "gone" does not exist.',
+  })
+  const created = await test.service.remoteCreate(request(project))
+  expect(created.target).toMatchObject({ kind, create: { workspaceId: project } })
+  expect((await test.service.list({})).total).toBe(1)
+})
+
 it('rejects a missing designated Session before storing the task', async () => {
   const test = await setup()
   const target = { kind: 'session', sessionId: brandString<SessionId>('missing') } as const
@@ -189,7 +218,7 @@ it('rejects a missing designated Session before storing the task', async () => {
 it.each([false, true])('rejects an archived target without activation, live Agent: %s', async (live) => {
   const test = await setup()
   const sessionId = brandString<SessionId>('archived-target')
-  if (live) await test.ctx.agents.register(agentFor(test.ctx, sessionId))
+  if (live) await registerTestAgent(test.ctx, await agentFor(test.ctx, sessionId))
   test.ctx.provide('workspaceRegistry', { archivedSessionIds: [sessionId] })
   await expect(test.service.remoteCreate({ title: 'Archived', prompt: 'Prompt', timing: { kind: 'rrule', rrule: daily },
     target: { kind: 'session', sessionId } })).rejects.toMatchObject({
@@ -277,6 +306,12 @@ it.each([false, true])('re-arms a reserved target without a creation provider on
 it.each(['new_once', 'new'] as const)('refuses a queued %s destination when its creation provider unloads', async (kind) => {
   const entered = Promise.withResolvers<undefined>()
   const release = Promise.withResolvers<undefined>()
+  const pending: Promise<unknown>[] = []
+  // A failed test must release the write before context shutdown can drain its queue.
+  beforeDispose.push(async () => {
+    release.resolve(undefined)
+    await Promise.all(pending)
+  })
   let gated = false
   const pool = new MemoryMediaPool()
   const test = await harness({ sessionController: false, pool, backend: gatedScheduleBackend(pool, {
@@ -293,10 +328,14 @@ it.each(['new_once', 'new'] as const)('refuses a queued %s destination when its 
   })
   const request = { title: 'Queued', prompt: 'Prompt', timing: { kind: 'rrule', rrule: daily } } as const
   const blocking = test.service.create({ ...request, target: { kind: 'session', sessionId: brandString<SessionId>('existing') } })
+  pending.push(Promise.allSettled([blocking]))
   await entered.promise
   test.stat.mockResolvedValue(undefined)
   const queued = test.service.create({ ...request, target: { kind } })
-  await provider.dispose()
+  pending.push(Promise.allSettled([queued]))
+  const closing = provider.dispose()
+  pending.push(Promise.allSettled([closing]))
+  await closing
   release.resolve(undefined)
   await blocking
   await expect(queued).rejects.toMatchObject({ code: 'invalid_rule', message: expect.stringContaining('choose an existing Session target') as string })
@@ -311,7 +350,9 @@ it('rejects invalid rules, empty creation values, empty updates, and pagination 
   })).rejects.toMatchObject({
     code: 'schedule/input-invalid', message: expect.stringContaining('explicit TZID') as string, details: { code: 'invalid_rule' },
   })
-  for (const create of [{ cwd: '' }, { agentPreset: '' }]) {
+  const project = brandString<WorkspaceId>('project')
+  // A creation target names a Workspace or a directory, never both.
+  for (const create of [{ cwd: '' }, { agentPreset: '' }, { workspaceId: brandString<WorkspaceId>('') }, { workspaceId: project, cwd: '/other' }]) {
     await expect(service.remoteCreate({ title: 'Empty', prompt: 'Empty', timing: { kind: 'rrule', rrule: daily }, target: { kind: 'new_once', create } }))
       .rejects.toMatchObject({ code: 'schedule/input-invalid', details: { code: 'invalid_rule' } })
   }
@@ -417,10 +458,10 @@ it('returns not found for unknown task updates and deletions', async () => {
 
 it('tells live involved Sessions about committed changes without activating stored ones', async () => {
   const test = await setup()
-  const actor = agentFor(test.ctx, 'actor')
-  const target = agentFor(test.ctx, 'target')
-  await test.ctx.agents.register(actor)
-  await test.ctx.agents.register(target)
+  const actor = await agentFor(test.ctx, 'actor')
+  const target = await agentFor(test.ctx, 'target')
+  await registerTestAgent(test.ctx, actor)
+  await registerTestAgent(test.ctx, target)
   const warn = vi.spyOn(test.ctx.logger, 'warn')
   const created = await test.service.create({
     title: 'Title\nchange: forged', prompt: 'Prompt', timing: { kind: 'rrule', rrule: daily },
@@ -465,10 +506,10 @@ it('tells live involved Sessions about committed changes without activating stor
 
 it('tells other live involved Sessions about Session-bound updates and deletions without activating stored ones', async () => {
   const test = await setup()
-  const owner = agentFor(test.ctx, 'owner')
-  const editor = agentFor(test.ctx, 'editor')
-  await test.ctx.agents.register(owner)
-  await test.ctx.agents.register(editor)
+  const owner = await agentFor(test.ctx, 'owner')
+  const editor = await agentFor(test.ctx, 'editor')
+  await registerTestAgent(test.ctx, owner)
+  await registerTestAgent(test.ctx, editor)
   const created = await test.service.create({ prompt: 'Keep', title: 'Keep', timing: { kind: 'every', every_seconds: 300 }, target: { kind: 'session', sessionId: owner.session.id } }, owner.session.id)
   // A stored Session without a live Agent, then a live editor, become involved through the shared management API.
   await test.service.edit({ id: created.id, action: 'update', patch: { title: 'Stored edit' } }, brandString<SessionId>('stored'))
@@ -486,10 +527,10 @@ it('tells other live involved Sessions about Session-bound updates and deletions
 
 it('stops the Host tasks of an archived Session and tells the other live involved Sessions', async () => {
   const test = await setup()
-  const editor = agentFor(test.ctx, 'editor')
-  const archived = agentFor(test.ctx, 'archived')
-  await test.ctx.agents.register(editor)
-  await test.ctx.agents.register(archived)
+  const editor = await agentFor(test.ctx, 'editor')
+  const archived = await agentFor(test.ctx, 'archived')
+  await registerTestAgent(test.ctx, editor)
+  await registerTestAgent(test.ctx, archived)
   const stopped = await test.service.create({
     title: 'Stopped', prompt: 'Prompt', timing: { kind: 'rrule', rrule: daily }, target: { kind: 'session', sessionId: archived.session.id },
   }, editor.session.id)
@@ -507,7 +548,7 @@ it('stops the Host tasks of an archived Session and tells the other live involve
 
 it('commits runtime delivery through the service and exposes its receipt', async () => {
   const test = await setup()
-  const target = agentFor(test.ctx, 'delivery-target')
+  const target = await agentFor(test.ctx, 'delivery-target')
   test.resolve.mockResolvedValue({ agent: target })
   const created = await test.service.remoteCreate({
     title: 'Deliver', prompt: 'Deliver',
@@ -522,7 +563,7 @@ it('commits runtime delivery through the service and exposes its receipt', async
 
 it('queues one manual execution until whole-agent idle and consolidates repeated requests', async () => {
   const test = await setup()
-  const target = agentFor(test.ctx, 'manual-target')
+  const target = await agentFor(test.ctx, 'manual-target')
   const idle = Promise.withResolvers<undefined>()
   target.whenIdle = vi.fn(() => idle.promise)
   Object.assign(target, { status: 'running' })

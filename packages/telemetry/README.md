@@ -5,6 +5,8 @@ kind: "package-group"
 
 # telemetry/ — shared reporting
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 This group provides reporting infrastructure shared by product analytics and feedback-authorized Session uploads. Business plugins select events, identities, authorization, and redaction; transport plugins own encoding and delivery.
@@ -20,6 +22,7 @@ This group provides reporting infrastructure shared by product analytics and fee
 
 | Package | Role |
 |---|---|
+| [`host-environment`](host-environment/README.md) | Shared static host environment helpers |
 | [`otel`](otel/README.md) | Cordis service creating independent ordinary-event and byte-bounded Session-log channels |
 
 <a id="related-documentation"></a>

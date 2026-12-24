@@ -18,7 +18,7 @@ import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import AgentPresets from '@deepseek-ai/dsh-agent-preset-registry'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
+import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import { mountLocalActivations, startPreparedActivation } from './local-activation.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -43,7 +43,7 @@ async function setupPresetHost(
   await mountAgentLoopTestDependencies(ctx)
   await mountLocalActivations(ctx)
   await ctx.plugin(SubagentRuntime)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(AgentPresets, { default: 'coding' })
   const unregister = new Map<string, () => Promise<void>>()
   for (const [id, tool] of [['coding', 'preset_only'], ['reviewing', 'reviewing_only']] as const) {
@@ -120,28 +120,6 @@ describe('a child agent composed in-process', () => {
     await run.dispose()
   })
 
-  it('registers runtime result tools alongside an independently selected preset', async () => {
-    const { adapter, parent } = await setupPresetHost([
-      toolCallResponse('submit-result', 'structured_output', { answer: 42 }),
-    ])
-    const run = await startPreparedActivation({
-      ...spawnRequest(parent),
-      agentPreset: 'reviewing',
-      outputSchema: {
-        type: 'object',
-        properties: { answer: { type: 'number' } },
-        required: ['answer'],
-        additionalProperties: false,
-      },
-    })
-    try {
-      expect((await run.result).structured).toEqual({ answer: 42 })
-      expect(adapter.requests[0]?.tools?.map(tool => tool.name)).toEqual(['reviewing_only', 'structured_output'])
-    } finally {
-      await run.dispose()
-    }
-  })
-
   it('uses the current generation for an explicit same-id selection while omission shares the parent', async () => {
     const { ctx, adapter, parent, unregister } = await setupPresetHost()
     await unregister.get('coding')!()
@@ -155,7 +133,7 @@ describe('a child agent composed in-process', () => {
     await inherited.result
     expect(adapter.requests.map(request => request.tools?.map(tool => tool.name)))
       .toEqual([['new_preset_only'], ['preset_only']])
-    expect(ctx.tools.schemas(parent).map(tool => tool.name)).toEqual(['preset_only'])
+    expect(ctx.tools.getAll(parent).map(tool => tool.name)).toEqual(['preset_only'])
     await selected.dispose()
     await inherited.dispose()
   })

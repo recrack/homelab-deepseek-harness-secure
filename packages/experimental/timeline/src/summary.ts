@@ -1,4 +1,5 @@
 // Auxiliary-call mechanism adapted from kermanx/dsh-progress-check (MIT).
+import type { AuxiliarySlot } from '@deepseek-ai/dsh-auxiliary-model'
 import type { Context } from '@deepseek-ai/cordis'
 import { BlockAssembler } from '@deepseek-ai/dsh-llm'
 import { ZodError } from 'zod'
@@ -15,10 +16,11 @@ declare module '@deepseek-ai/dsh-llm/types' {
 
 interface SummaryInput {
   draft: IntervalReport
+  slot: AuxiliarySlot
   request: StoredRequest
   children: readonly IntervalReport[]
   previous: Summary | undefined
-  settings: Pick<Config, 'language' | 'uiLanguage' | 'levelPrompts' | 'summaryPrompt' | 'maxResponseBytes' | 'reportMaxTokens' | 'reportReasoningEffort'>
+  settings: Pick<Config, 'language' | 'uiLanguage' | 'levelPrompts' | 'summaryPrompt' | 'maxResponseBytes' | 'reportMaxTokens'>
   record: (request: StoredRequest) => Promise<void>
 }
 
@@ -35,16 +37,15 @@ export async function summarizeReport(
   signal: AbortSignal,
 ): Promise<Summary> {
   const { draft, request: snapshot, children, previous, settings, record } = input
+  const { route: model, configure } = await input.slot.resolve({ provider: snapshot.provider, model: snapshot.model }, signal)
   const route = {
-    provider: snapshot.provider,
-    model: snapshot.model,
+    ...model,
     purpose: 'timeline-report' as const,
     ...(snapshot.sessionId === undefined ? {} : { sessionId: snapshot.sessionId }),
   }
-  const selectedLanguage = outputLanguage(settings.language, settings.uiLanguage)
-  const language = languageInstruction(selectedLanguage)
+  const language = outputLanguage(settings.language, settings.uiLanguage)
   const extra = settings.levelPrompts[draft.level]?.trim()
-  const style = `${reportStyle}\n\n${language}`
+  const style = language === undefined ? reportStyle : `${reportStyle}\n\n${languageInstruction(language)}`
   const question = (
     `Write a Timeline report for ${new Date(draft.start).toISOString()} to ${new Date(draft.end).toISOString()}.\n` +
     (children.length === 0
@@ -84,18 +85,12 @@ export async function summarizeReport(
     // The report envelope owns its controls; only its message prefix comes from the main task.
     signal.throwIfAborted()
     const prepared = await llm.prepareCall(
-      { provider: route.provider, model: route.model },
+      model,
       signal,
-      (_controls, model) => {
-        const requested = settings.reportReasoningEffort
-        const effort = model.reasoning?.efforts.find(item => item.id === requested)?.id
-        if (requested !== undefined && effort === undefined)
-          throw new Error(`Timeline report model ${route.model} does not support reasoning effort "${requested}".`)
-        return {
-          ...(effort === undefined ? {} : { reasoningEffort: effort }),
-          maxTokens: Math.min(model.defaultMaxTokens ?? settings.reportMaxTokens, settings.reportMaxTokens),
-        }
-      },
+      (controls, info) => ({
+        ...configure(controls, info),
+        maxTokens: Math.min(info.defaultMaxTokens ?? settings.reportMaxTokens, settings.reportMaxTokens),
+      }),
     )
     signal.throwIfAborted()
     const resolved = { ...request, ...prepared.config }
@@ -146,7 +141,7 @@ export async function summarizeReport(
   }
   const text = await query(request)
   try {
-    return parseSummary(text, selectedLanguage)
+    return parseSummary(text, language)
   } catch (error: unknown) {
     // One format-only repair shares this operation's timeout and concurrency slot.
     // It needs the draft, not another copy of the main conversation or tool history.
@@ -170,7 +165,7 @@ export async function summarizeReport(
       ],
     })
     try {
-      return parseSummary(rewritten, selectedLanguage)
+      return parseSummary(rewritten, language)
     } catch (cause: unknown) {
       throw new Error('The report did not meet the summary writing rules.', { cause })
     }

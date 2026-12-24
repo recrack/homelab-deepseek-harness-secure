@@ -5,7 +5,9 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-client-ui-entry-customization
 
-Desktop product events use the optional [product analytics service](../product-analytics/README.md); ordinary Web interactions are excluded.
+English | [中文](README.zh.md)
+
+Desktop and Web interactions follow the [product analytics policy](../product-analytics/README.md).
 
 ## Summary
 

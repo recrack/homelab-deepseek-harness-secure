@@ -1,5 +1,5 @@
 /**
- * Pure parsing and structural helpers for optional translated-document pairs
+ * Pure parsing and structural helpers for the bilingual-document pairing
  * gate. Kept separate from the CLI so corpus discovery and signature behavior
  * can be regression-tested without reading or mutating the repository tree.
  * Also the one home of the generated-region grammar, shared by the pairing
@@ -322,9 +322,6 @@ export function requiresSourceLanguageSwitcher(source: string): boolean {
     'docs/cordis-api/inherited.md',
     'docs/cordis-api/registry.md',
     'docs/cordis-api/service.md',
-    'docs/event-producer-consumer.md',
-    'docs/graph-atlas.md',
-    'docs/module-graph.md',
     'docs/persistence-catalog.md',
     'docs/tool-catalog.md',
     'docs/tool-execution-pipeline.md',

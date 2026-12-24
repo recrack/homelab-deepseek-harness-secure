@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-client-ui-cordis
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 `dsh-client-ui-cordis` renders historical generated-plugin cards and a control panel for process-local definitions. Users can operate definitions supplied by programmatic consumers; persisted cards remain readable after restart without recreating those definitions. New Creator plugins use Plugin Manager.
@@ -62,6 +64,7 @@ The surfaces are built on one rule: neither keeps run state in component state, 
 | [`src/client/CordisDefineRow.tsx`](src/client/CordisDefineRow.tsx) | The read-only `cordis_define` card |
 | [`src/client/CordisRunRow.tsx`](src/client/CordisRunRow.tsx) | The `cordis_run` card and its business-view seat |
 | [`src/client/CordisActionRow.tsx`](src/client/CordisActionRow.tsx) | The `cordis_stop` / `cordis_undefine` rows |
+| [`src/client/CordisCallHeader.tsx`](src/client/CordisCallHeader.tsx) | The `DisclosureRow` header line of the started `cordis_run`, `cordis_stop`, and `cordis_undefine` cards |
 | [`src/client/card-model.ts`](src/client/card-model.ts) | Replay-stable view models derived from frozen call/result slices |
 | [`src/client/inventory.ts`](src/client/inventory.ts) | The single-flight inventory read and its reconnect handling |
 | [`src/client/status.ts`](src/client/status.ts) | The visible status readings over inventory and the page's live set |

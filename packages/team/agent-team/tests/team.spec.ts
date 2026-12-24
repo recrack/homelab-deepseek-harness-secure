@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionLogOffset, type SessionId } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
@@ -64,7 +64,7 @@ async function setup(
   roots.push(storageRoot)
   await ctx.plugin(JsonlSessionPersistence, { root: storageRoot })
   await ctx.plugin(TestSessionQuery)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(SubagentService)
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
   await ctx.plugin(SubagentFork, { providerName: 'fork' })
@@ -144,12 +144,12 @@ describe('Tree-owned task boards', () => {
     const { ctx, lead } = await setup([], { defaultEnabled: true }, false)
     await ctx.agentTeams.createTask(lead, { subject: 'source', description: 'belongs to source' })
     await ctx.agentTeams.setEnabled(lead, false)
-    const handle = await ctx.agents.create({
-      sessionId: brandString<SessionId>('configured-fork'),
-      seed: lead.session.snapshotEvents(),
-      meta: { parentSession: lead.id, isSeeded: true },
-      inheritedEventCount: SessionLogOffset(lead.session.seq),
-    })
+    const data = await ctx.sessionData.create(
+      brandString<SessionId>('configured-fork'),
+      { parentSession: lead.id, isSeeded: true },
+      { seed: lead.session.snapshotEvents(), inheritedEventCount: SessionLogOffset(lead.session.seq) },
+    )
+    const handle = await ctx.agents.createFromData(data)
     expect(ctx.agentTeams.isEnabled(handle.agent)).toBe(true)
     expect(ctx.agentTeams.listTasks(handle.agent)).toEqual([])
     expect(handle.agent.session.ownEvents().filter(event => event.type === 'team/mode')).toHaveLength(1)
@@ -263,7 +263,7 @@ describe('Tree-owned task boards', () => {
     await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
     await ctx.plugin(SubagentService)
     if (hasFlushObserver) ctx.on('session/flush', () => undefined)
-    const session = ctx.sessions.create()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('team-flush-observer') })
     expect(await ctx.sessions.flush(session)).toBe(hasFlushObserver)
 
     await ctx.plugin(TeamService)
@@ -339,13 +339,12 @@ describe('Tree-owned task boards', () => {
     const alpha = (await spawn(ctx, lead, 'alpha')).childId
     await waitNoAgent(ctx, alpha)
     await ctx.agentTeams.createTask(lead, { subject: 'parent task', description: 'belongs to parent' })
-    const handle = await ctx.agents.create({
-      sessionId: brandString<SessionId>('ordinary-fork'),
-      seed: lead.session.snapshotEvents(),
-      meta: { parentSession: lead.id, isSeeded: true },
-      inheritedEventCount: SessionLogOffset(lead.session.seq),
-      agentOptions: { provider: 'mock', model: 'mock' },
-    })
+    const data = await ctx.sessionData.create(
+      brandString<SessionId>('ordinary-fork'),
+      { parentSession: lead.id, isSeeded: true },
+      { seed: lead.session.snapshotEvents(), inheritedEventCount: SessionLogOffset(lead.session.seq) },
+    )
+    const handle = await ctx.agents.createFromData(data, { agentOptions: { provider: 'mock', model: 'mock' } })
 
     expect(durable(handle.agent)).toMatchObject({ tasks: [] })
     expect(ctx.agentTeams.isEnabled(handle.agent)).toBe(false)
@@ -607,6 +606,26 @@ describe('Team shared task DAG', () => {
 
     await Promise.all([firstMember.dispose(), secondMember.dispose()])
     await Promise.all([waitNoAgent(ctx, alpha.id), waitNoAgent(ctx, beta.id)])
+  })
+
+  it.each(['complete', 'delete'] as const)('removes overlap warnings after %s', async (action) => {
+    const { ctx, lead } = await setup([])
+    const active = await ctx.agentTeams.createTask(lead, { subject: 'active', description: 'active', writeScopes: ['src'] })
+    await ctx.agentTeams.updateTask(lead, { taskId: active.id, expectedRevision: 1, action: 'claim' })
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'overlap', description: 'overlap', writeScopes: ['src/feature'] })
+    const warnings = [`write scopes overlap with ${active.id}`]
+    expect(task.writeScopeWarnings).toEqual(warnings)
+    const claimed = await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'claim' })
+    expect(claimed.writeScopeWarnings).toEqual(warnings)
+    const finished = await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: claimed.revision, action })
+    expect(finished.writeScopeWarnings).toEqual([])
+    expect(ctx.agentTeams.getTask(lead, task.id).writeScopeWarnings).toEqual([])
+    expect(ctx.agentTeams.listTasks(lead).find(item => item.id === task.id)?.writeScopeWarnings).toEqual(action === 'delete' ? undefined : [])
+    expect(ctx.agentTeams.getTask(lead, active.id).writeScopeWarnings).toEqual([])
+    if (action === 'complete') {
+      const reopened = await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: finished.revision, action: 'reopen' })
+      expect(reopened.writeScopeWarnings).toEqual(warnings)
+    }
   })
 
   it('rejects malformed scopes and every invalid dependency relation', async () => {

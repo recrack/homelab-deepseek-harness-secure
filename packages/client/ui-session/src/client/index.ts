@@ -13,7 +13,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { AccessEffect, RemoteEndpoint } from '@deepseek-ai/dsh-api-remote-access/client'
 import { notifySubscribers } from '@deepseek-ai/dsh-client-store'
 import { WeakMapWithValues } from '@deepseek-ai/dsh-util-values'
-import { standardHookPropName } from '@deepseek-ai/dsh-client-ui-slots'
+import { standardHookPropName } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   HostObservable,
   KeyedStandardSource,
@@ -23,7 +23,7 @@ import type {
   SlotScopeAdapter,
   SnapshotSelectorHook,
   StandardSourceBinding,
-} from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only service merge for ctx.slots.
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { renderSessionArea } from './session-provider.tsx'
@@ -132,7 +132,7 @@ class PendingInteractionDomain<T extends SessionPendingInteractionBase> {
   }
 }
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotScopeTargetMap {
     session: SessionReference
   }
@@ -183,7 +183,7 @@ declare module '@deepseek-ai/cordis' {
 
 /**
  * Type of `ctx.uiSession`: the {@link UiSession} service plus the sub-services other Client packages provide beneath
- * it. A package declares its sub-service `x`, provided as the Cordis service `uiSession.x` and read as
+ * it. A package declares its sub-service `x`, provided as the Cordis service `uiSession:x` and read as
  * `ctx.uiSession.x`, by merging a member into this interface; Typert analysis rejects members merged into the class.
  */
 export interface UiSessionService extends UiSession {}

@@ -1,7 +1,9 @@
 # Agent Note: Serial cross-platform CI reference
 
 Status: implemented
-Archived: 2026-11-15
+Archived: 2026-12-13
+
+English | [中文](2026-07-21-serial-cross-platform-ci-reference.zh.md)
 
 ## Problem
 

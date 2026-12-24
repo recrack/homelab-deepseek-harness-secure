@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-tool-terminal
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 Use `dsh-tool-terminal` when an agent needs persistent terminal state or interactive input across calls. It can open, send to, read, signal, close, and list terminal sessions while preventing one agent from operating another agent's sessions. Sends may wait for bounded foreground output or return a background job id for later collection or interruption. `maxResultBytes` caps each result, which remains in session history until compaction. The model is guided to prefer one-shot tools for bounded work.
@@ -36,7 +38,7 @@ Enable these tools when the composition mounts a terminal backend and the model 
 | `terminal_read` | Reads a bounded page of retained output without sending input | Text with line pagination metadata |
 | `terminal_signal` | Delivers one allowed signal to the foreground process group | `delivered` plus the target process group id |
 | `terminal_close` | Closes a session and waits for its process tree to end | Closed or already-closing outcome |
-| `terminal_list` | Lists the caller's live sessions | Owner-scoped session summaries |
+| `terminal_list` | Lists the caller's live sessions | Owner-scoped session summaries; a line ends with `control=agent` or `control=user` when the backend reports who controls the session |
 
 ### Composition
 
@@ -108,7 +110,6 @@ Read these pages when the package-level contract is not enough. They move from t
 - [terminal service](../../terminal/terminal/README.md) — session operations, owner fencing, and cleanup semantics.
 - [terminal-bash backend](../../terminal/terminal-bash/README.md) — the shipped shell backend that provides sessions.
 - [jobs package map](../../jobs/README.md) — the background-job surface that collects and kills background sends.
-- [Persistent PTY Agent Note](../../../.agents/notes/implemented/feature/2026-07-16-persistent-pty-sessions.md) — the capability design and deferred boundaries.
 
 -----
 

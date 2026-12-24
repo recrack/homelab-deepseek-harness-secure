@@ -2,6 +2,8 @@
 
 Status: implemented
 
+English | [中文](2026-07-15-agent-initiator-scope.zh.md)
+
 ## Problem
 
 The harness has two useful but different notions of context. A Cordis `Context` selects services, registration ownership, and lifetime; `agent.ctx` is the flat registration scope owned by one live Agent. Agent and Session identity instead describe the subject of an asynchronous operation. A dynamic `ctx.agent` meaning “whichever Agent is running” would conflate those meanings and fail when one process drives Agents concurrently.
@@ -26,7 +28,7 @@ Initiator scope does not own detached work: registry drain tracks only the Promi
 
 A host-aware transport may derive a deployment-owned header such as `X-Harness-Session-Id` from `ctx.agents.requireInitiator().session.id`; the header is absent from model-visible schema and arguments. No production MCP or Web transport adopts such a header in this decision. A test-double transport proves the trusted boundary without assigning host routing policy to an existing provider-neutral seam.
 
-This decision extends the [Agent registration-scope contract](../../../../packages/core/scope/README.md) and its [runtime design](../../../../packages/core/agent-loop/README.md); it does not change their static `agent.ctx` meaning. The [explicit runtime-identity decision](2026-08-31-explicit-agent-runtime-identity.md) keeps initiator scope limited to private asynchronous chains while lifecycle, ownership, event, and wire interfaces carry their subjects directly.
+This decision extends the [Agent registration-scope contract](../../../../packages/core/scope/README.md) and its [runtime design](../../../../packages/core/agent-loop/README.md); it does not change their static `agent.ctx` meaning. The [runtime identity rule](../../../../docs/subsystems/core.md) keeps initiator scope limited to private asynchronous chains while lifecycle, ownership, event, and wire interfaces carry their subjects directly.
 
 ## Verification
 

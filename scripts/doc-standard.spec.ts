@@ -3,7 +3,7 @@
  * stays valid, the consolidated `dsh-doc-writing` skill carries no stale copied
  * website values or prototype-era language, and the kind system maps each
  * label to exactly one skill template. Session release records match the
- * writer bound and evidence links. These run in `pnpm run test` and
+ * writer bound, bilingual counterpart, and evidence links. These run in `pnpm run test` and
  * `pnpm run test:docs` to guard the standard between heavier corpus gates.
  * @module scripts/doc-standard.spec
  */
@@ -17,8 +17,11 @@ import { readCurrentSessionFormatVersion } from './gen-session-format-catalog.ts
 const root = resolve(import.meta.dirname, '..')
 const PACKAGE_README_GLOBS = [
   'packages/README.md',
+  'packages/README.zh.md',
   'packages/*/README.md',
+  'packages/*/README.zh.md',
   'packages/*/*/README.md',
+  'packages/*/*/README.zh.md',
 ] as const
 
 function packageReadmes(): string[] {
@@ -58,10 +61,10 @@ const PACKAGE_LIBRARIES: Readonly<Record<string, string>> = {
   'packages/boot/cmdline': 'Command-line library the app bins import; plain module exports.',
   'packages/util/official-bundles': 'Bundle-list data library the launcher and plugin manager import; plain constant exports.',
   'packages/client/store': 'Browser-side state primitives; plain function/type exports.',
-  'packages/client/ui-primitives': 'Browser-side UI component library; plain component exports.',
-  'packages/client/ui-slots': 'Browser-side slot-map declarations; plain type exports.',
   'packages/client/web': 'Browser application boot library; exports the app entry and static module table.',
   'packages/core/scope': 'Scoped-context primitives; exports functions and types without a plugin entry.',
+  'packages/core/session': 'Session types, type guards, validators, and pure log functions; dsh-session-store provides ctx.sessions.',
+  'packages/core/session-data': 'Session data interfaces, the array-backed implementation, and the abstract ctx.sessionData service; dsh-session-store and the provider plugins register everything.',
   'packages/experimental/webworker-packer': 'Build-time VFS image packer and command library.',
   'packages/experimental/webworker-runtime': 'Browser worker runtime library with explicit host entry points.',
   'packages/experimental/hook-protocol': 'Shared wire-protocol library between the hook bridges.',
@@ -102,6 +105,8 @@ const PACKAGE_LIBRARIES: Readonly<Record<string, string>> = {
   'packages/util/lazy-require': 'Caller-relative CommonJS-compatible dependency loader.',
   'packages/util/native-command': 'Host-side subprocess runner utility.',
   'packages/util/output-retention': 'Zero-dependency retention utility.',
+  'packages/util/bwrap': 'Bubblewrap argument and diagnostic library consumed by sandbox-local.',
+  'packages/util/file-operations': 'Shared file-operation rules and FileSystem methods for providers; no plugin entry.',
   'packages/util/package-manifest': 'Shared package manifest declarations with type-only exports.',
   'packages/util/plugin-detail': 'Plugin detail document library.',
   'packages/util/plugin-market-index': 'Plugin market index validation library.',
@@ -123,7 +128,7 @@ function readFrontmatter(file: string): Record<string, unknown> {
 }
 
 function packageDir(file: string): string {
-  return file.replaceAll('\\', '/').replace(/\/README\.md$/, '')
+  return file.replaceAll('\\', '/').replace(/\/README\.zh\.md$/, '').replace(/\/README\.md$/, '')
 }
 
 /** Whether the package manifest declares `dsh.bundle.patch`. */
@@ -156,8 +161,11 @@ function packageReadmeMetadataErrors(file: string, metadata: Record<string, unkn
   return errors
 }
 
-function packageReadmeStructureErrors(source: string): string[] {
-  const required = [[/^## Summary$/m, 'Summary'], [/^## Table of Contents$/m, 'Table of Contents'], [/^#{2,3} Dev Note$/m, 'Dev Note']] as const
+function packageReadmeStructureErrors(file: string, source: string): string[] {
+  const chinese = file.endsWith('.zh.md')
+  const required = chinese
+    ? [[/^## 概述$/m, '概述'], [/^## 目录$/m, '目录'], [/^#{2,3} 开发备注$/m, '开发备注']] as const
+    : [[/^## Summary$/m, 'Summary'], [/^## Table of Contents$/m, 'Table of Contents'], [/^#{2,3} Dev Note$/m, 'Dev Note']] as const
   return required.flatMap(([pattern, label]) => pattern.test(source) ? [] : [`missing ${label}`])
 }
 
@@ -214,10 +222,11 @@ function releaseDocument(body: string, evidence: string): string {
 }
 
 describe('Session format release authority', () => {
-  it('keeps release metadata consistent with the writer and tagged evidence', () => {
-    const current = readCurrentSessionFormatVersion(root)
-    const record = validateSessionFormatRelease(readFileSync(resolve(root, 'docs/session-format-status.md'), 'utf8'), current)
-    expect(record.latestReleasedVersion).toBeLessThanOrEqual(current)
+  it('keeps bilingual release metadata consistent with the writer and tagged evidence', () => {
+    const records = ['docs/session-format-status.md', 'docs/session-format-status.zh.md'].map(file =>
+      validateSessionFormatRelease(readFileSync(resolve(root, file), 'utf8'), readCurrentSessionFormatVersion(root)),
+    )
+    expect(records[0]).toEqual(records[1])
   })
 
   it('accepts a released writer and a newer development writer, including format zero', () => {
@@ -325,7 +334,7 @@ describe('dsh-doc-writing skill consolidation', () => {
   it('keeps the reference example linked from the skill', () => {
     const skill = readFileSync(resolve(root, '.agents/skills/dsh-doc-writing/SKILL.md'), 'utf8')
     expect(skill).toContain('session-persistence-jsonl/README.md')
-    expect(skill).toContain('English is the maintained documentation language')
+    expect(skill).toContain('session-persistence-jsonl/README.zh.md')
   })
 
   it('defines controlled English as a precision-preserving review discipline', () => {
@@ -358,7 +367,7 @@ describe('dsh-doc-writing skill consolidation', () => {
 
   it('maps persistence transition records to their dedicated document kind', () => {
     const files = globSync('docs/persistence-changes/*.md', { cwd: root })
-      .filter(file => !/\/README\.md$/u.test(file.replaceAll('\\', '/')))
+      .filter(file => !/\/README(?:\.zh)?\.md$/u.test(file.replaceAll('\\', '/')))
     expect(files.length).toBeGreaterThan(0)
     for (const file of files) {
       const metadata = readFrontmatter(file)
@@ -379,7 +388,7 @@ describe('dsh-doc-writing skill consolidation', () => {
 
   it('maps historical Session format references to their dedicated document kind', () => {
     const files = globSync('docs/persistence-changes/historical-formats/v*.md', { cwd: root })
-    expect(files.length).toBe(readCurrentSessionFormatVersion(root))
+    expect(files.length).toBe(readCurrentSessionFormatVersion(root) * 2)
     for (const file of files) {
       const metadata = readFrontmatter(file)
       expect(metadata.kind, file).toBe('persistence-format')
@@ -402,7 +411,7 @@ describe('dsh-doc-writing skill consolidation', () => {
   it('keeps every package README on the summary, contents, and Dev Note skeleton', () => {
     for (const file of packageReadmes().filter(file => file.split('/').length === 4)) {
       const source = readFileSync(resolve(root, file), 'utf8')
-      expect(packageReadmeStructureErrors(source), file).toEqual([])
+      expect(packageReadmeStructureErrors(file, source), file).toEqual([])
     }
   })
 
@@ -441,10 +450,17 @@ describe('dsh-doc-writing skill consolidation', () => {
   })
 })
 
-describe('reference-example README', () => {
+describe('reference-example README pair', () => {
   const dir = 'packages/session/session-persistence-jsonl'
 
-  it('keeps the reference package README present', () => {
-    expect(existsSync(resolve(root, dir, 'README.md'))).toBe(true)
+  it('keeps exact English/Chinese physical line alignment', () => {
+    const sourceLines = readFileSync(resolve(root, dir, 'README.md'), 'utf8').split('\n').length
+    const zhLines = readFileSync(resolve(root, dir, 'README.zh.md'), 'utf8').split('\n').length
+    expect(sourceLines).toBe(zhLines)
+  })
+
+  it('keeps the sidecar consistency record present', () => {
+    const sidecar = readFileSync(resolve(root, dir, 'README.i18n.yaml'), 'utf8')
+    expect(sidecar).toMatch(/^\/[^\s:]*:\n {2}en: [0-9a-f]{16}\n {2}zh: [0-9a-f]{16}$/m)
   })
 })

@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-experimental-api-speech-to-text
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 The `speech` Remote connects browser recordings to `ctx.speechToText`. It exposes provider discovery and one complete-recording transcription call.
@@ -24,6 +26,8 @@ The `speech` Remote connects browser recordings to `ctx.speechToText`. It expose
 ## Use this package
 
 Compose with the speech Service Definition and Typert. `maxAudioBytes` and `maxDurationSeconds` limit accepted recordings. The browser UI mounts this package’s generated `/remote` contribution when enabled.
+
+A provider failure becomes `speech/transcription-failed`; when the provider throws `SpeechTranscriptionError`, the details carry its `SpeechFailureCode` as `code`, and `reason` keeps the Host diagnostic.
 
 `prepare(providerId, { downloadSource })` forwards one advertised source to the provider; omission keeps its configured policy. The catalog carries `downloadSources` for the picker. The provider rejects unavailable choices and changes to an active task’s source.
 

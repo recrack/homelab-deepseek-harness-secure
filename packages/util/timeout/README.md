@@ -5,6 +5,8 @@ kind: "package-library"
 
 # @deepseek-ai/dsh-timeout
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 `dsh-timeout` lets callers apply bounded deadlines to work, distinguish local timeout from upstream cancellation, and monitor streamed reads for inactivity. `clampTimeout` fills a missing hint from a backend default, caps it at the allowed maximum, and rejects invalid values before work starts. `deadline` combines the chosen timeout with upstream cancellation in one signal, while the caller remains responsible for actually stopping its process, socket, or task. `idleWatchdog` counts only time spent waiting for provider reads, and zero remains reserved for backend-owned untimed work rather than public configuration.
@@ -110,9 +112,8 @@ The library is built on one boundary: share the timing and classification, keep 
 <a id="further-exploration"></a>
 ## Further Exploration
 
-Read these pages when you need the consumers or the boundary decision behind the library.
+Read these pages for the main consumers and the untimed local-file rule.
 
-- [Timeout-deadline library Agent Note](../../../.agents/notes/implemented/architecture/2026-07-06-timeout-deadline-library.md) — the shared-timing, local-kill boundary.
 - [Tool-call timeout policy](../../guard/timeout-policy/README.md) — the consumer that enforces declared tool timeouts.
 - [Bash provider](../../shell/bash-local/README.md) — a foreground deadline consumer that kills a process group.
 - [Filesystem subsystem](../../../docs/subsystems/filesystem.md) — why local file IO runs untimed.

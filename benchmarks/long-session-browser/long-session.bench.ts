@@ -3,8 +3,10 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
+import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { chromium, type Page, type CDPSession, type Locator } from 'playwright'
-import { expect, it, vi } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import { launchWebScaffold, seedSession, watchConsole, webSnapshotMode } from '../../apps/web/tests/scaffold.ts'
 import { newEnglishPage } from '../../apps/web/tests/support.ts'
 import { ciTimeBudget, PERFORMANCE_BUDGET_HEADROOM } from '../support/calibration.ts'
@@ -17,11 +19,9 @@ const REFERENCE = { open: 200, page: 260, trajectory: 160, first: 1100, streamTa
 const EXPECTED_OPEN_CI_MS = 900
 const EXPECTED_PAGE_CI_MS = 700
 const EXPECTED_TRAJECTORY_CI_MS = 520
-const EXPECTED_STREAM_TASK_CI_MS = 4700
 const OPEN_BUDGET_MS = Math.ceil(EXPECTED_OPEN_CI_MS * PERFORMANCE_BUDGET_HEADROOM)
 const PAGE_BUDGET_MS = Math.ceil(EXPECTED_PAGE_CI_MS * PERFORMANCE_BUDGET_HEADROOM)
 const TRAJECTORY_BUDGET_MS = Math.ceil(EXPECTED_TRAJECTORY_CI_MS * PERFORMANCE_BUDGET_HEADROOM)
-const STREAM_TASK_BUDGET_MS = Math.ceil(EXPECTED_STREAM_TASK_CI_MS * PERFORMANCE_BUDGET_HEADROOM)
 const REPLAY_DURATION_MS = (DELTAS + 4) * PACE_MS
 /** Endpoints without paced replay waits, so CPU scaling applies to their whole duration. */
 const SCALED_ENDPOINTS = ['open', 'page', 'trajectory', 'streamTask'] as const
@@ -123,12 +123,12 @@ async function watchInputOverlap(composer: Locator): Promise<void> {
 
 it('accepts recorded hosted open samples and rejects slower endpoints', () => {
   for (const value of [681.276514, 541.051233]) {
-    expect(() => expectEndpointWithinBudget(value, ciTimeBudget(REFERENCE.open, 'unknown CPU'))).toThrow()
+    expect(() => expectEndpointWithinBudget(value, ciTimeBudget(REFERENCE.open))).toThrow()
     expectEndpointWithinBudget(value, OPEN_BUDGET_MS)
   }
   const repeatedMedian = median([875.306861, 1083.683529, 814.700998])
   expect(repeatedMedian).toBe(875.306861)
-  expect(() => expectEndpointWithinBudget(repeatedMedian, ciTimeBudget(REFERENCE.open, 'unknown CPU'))).toThrow()
+  expect(() => expectEndpointWithinBudget(repeatedMedian, ciTimeBudget(REFERENCE.open))).toThrow()
   expect(() => expectEndpointWithinBudget(repeatedMedian, 875)).toThrow()
   expectEndpointWithinBudget(repeatedMedian, OPEN_BUDGET_MS)
   expect(OPEN_BUDGET_MS).toBe(1125)
@@ -144,7 +144,7 @@ it('accepts recorded hosted paging and Trajectory medians and rejects slower end
   ]
   for (const { samples, reference, budget, expectedBudget } of endpoints) {
     const value = median(samples)
-    expect(() => expectEndpointWithinBudget(value, ciTimeBudget(reference, 'unknown CPU'))).toThrow()
+    expect(() => expectEndpointWithinBudget(value, ciTimeBudget(reference))).toThrow()
     expectEndpointWithinBudget(value, budget)
     expect(budget).toBe(expectedBudget)
     expect(() => expectEndpointWithinBudget(budget + 1, budget)).toThrow()
@@ -343,14 +343,11 @@ it('rejects ambiguous or replaced older-page buttons before paging', async () =>
   }
 })
 
-it('calibrates the stream-task budget against repeated hosted measurements', () => {
-  expect(STREAM_TASK_BUDGET_MS).toBe(5875)
-  for (const medianMs of [4653.965, 4563.267]) expectEndpointWithinBudget(medianMs, STREAM_TASK_BUDGET_MS)
-  expect(() => expectEndpointWithinBudget(STREAM_TASK_BUDGET_MS + 1, STREAM_TASK_BUDGET_MS)).toThrow()
-})
-
 it('opens, pages, navigates and streams into a 240-turn browser history', async () => {
   if (webSnapshotMode() !== 'replay') throw new Error('browser benchmarks require keyless replay mode')
+  const historyCtx = new Context()
+  onTestFinished(() => historyCtx.fiber.dispose())
+  await historyCtx.plugin(MemorySessionDataService)
   const samples: { open: number; page: number; trajectory: number; first: number; streamTask: number; streamWall: number; input: number; inputOverlapped: boolean; heapMb: number; nodes: number }[] = []
   for (let sample = 0; sample < SAMPLES; sample++) {
     const failures: unknown[] = []
@@ -360,7 +357,7 @@ it('opens, pages, navigates and streams into a 240-turn browser history', async 
       await writeFile(replayOverride, JSON.stringify([{ kind: 'chunks', chunks: syntheticReply() }]))
       const scaffold = await launchWebScaffold({ replayFixture: join(root, 'override-only.jsonl'), replayOverride, paceMs: PACE_MS, replayContextWindow: 10000000 })
       try {
-        const history = syntheticHistory()
+        const history = await syntheticHistory(historyCtx)
         await seedSession(scaffold, history, SESSION_ID)
         console.log(JSON.stringify({ benchmark: 'long-session-browser/fixture', bytes: Buffer.byteLength(history) }))
         const browser = await chromium.launch({ headless: true })
@@ -454,9 +451,9 @@ it('opens, pages, navigates and streams into a 240-turn browser history', async 
   const aggregate = Object.fromEntries(Object.keys(REFERENCE).map(key => [key, median(samples.map(sample => sample[key as keyof typeof REFERENCE]))]))
   const budgets: Record<string, number> = {
     ...Object.fromEntries(Object.entries(REFERENCE).map(([key, value]) => [key, ciTimeBudget(value) + (key === 'streamWall' ? REPLAY_DURATION_MS : 0)])),
-    open: OPEN_BUDGET_MS, page: PAGE_BUDGET_MS, trajectory: TRAJECTORY_BUDGET_MS, streamTask: STREAM_TASK_BUDGET_MS,
+    open: OPEN_BUDGET_MS, page: PAGE_BUDGET_MS, trajectory: TRAJECTORY_BUDGET_MS,
   }
-  console.log(JSON.stringify({ benchmark: 'long-session-browser/median', turns: HISTORY_TURNS, deltas: DELTAS, paceMs: PACE_MS, samples, aggregate, referenceMs: REFERENCE, expectedOpenCiMs: EXPECTED_OPEN_CI_MS, expectedPageCiMs: EXPECTED_PAGE_CI_MS, expectedTrajectoryCiMs: EXPECTED_TRAJECTORY_CI_MS, expectedStreamTaskCiMs: EXPECTED_STREAM_TASK_CI_MS, budgets }))
+  console.log(JSON.stringify({ benchmark: 'long-session-browser/median', turns: HISTORY_TURNS, deltas: DELTAS, paceMs: PACE_MS, samples, aggregate, referenceMs: REFERENCE, expectedOpenCiMs: EXPECTED_OPEN_CI_MS, expectedPageCiMs: EXPECTED_PAGE_CI_MS, expectedTrajectoryCiMs: EXPECTED_TRAJECTORY_CI_MS, budgets }))
   recordTimings(CASE, Object.fromEntries(SCALED_ENDPOINTS.map(key => [key, { ms: aggregate[key]!, ioShare: IO_SHARE }])), budgets)
   for (const [key, value] of Object.entries(aggregate)) expectEndpointWithinBudget(value, budgets[key]!)
 })

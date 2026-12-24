@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-skill-filesystem
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 Agents can use local skills from the repository, a custom directory, or the user's agent configuration: author a skill as a directory bundle with a `SKILL.md` or a flat `<name>.md` file under any scanned root, and it appears in the session catalog. The provider discovers the project, custom, and user roots, parses each skill's YAML frontmatter, and watches the directories, so new, renamed, or deleted skills reach agents without a restart. Choose it when skills live on disk — the registry (`dsh-skill`) accepts any provider, and another provider can supply skills from elsewhere.
@@ -51,7 +53,7 @@ Default roots are scanned in this provider's rank order:
 | 400 | `user-dsh` | `<dshHome>/skills` |
 | 500 | `user-agents` | `<agentsHome>/skills` |
 
-The project root is the nearest ancestor containing `.git`; without one, the current cwd is used. The user DSH root skips its `.system` child. `includeDefaultRoots: false` omits the project and user rows plus the `$DSH_BUNDLED_SKILL_DIR` default so an isolated provider sees only its own configured roots; `bundledSkillDir` adds a bundled root at rank 600.
+The project root is the nearest ancestor containing `.git`; without one, the current cwd is used. A lookup that names a non-local execution host reads both project roots, their bodies, and their relative resources in that execution host through `ctx.execHosts`, and their resource bases name that host, while the custom, user, and bundled roots stay on the local host; the execution host's roots are not watched, so a lookup there rediscovers them. When the lookup sets `hostIsOnlyMachine`, as the skill tool does while `ctx.execHostPolicy` reports that the model cannot switch hosts, that execution host is the agent's only machine: the same discovery run also reads its home roots `~/.dsh/skills`, without the `.system` child, and `~/.agents/skills` at the user ranks, and the lookup reads no root of the local host. The user DSH root skips its `.system` child. `includeDefaultRoots: false` omits the project and user rows plus the `$DSH_BUNDLED_SKILL_DIR` default so an isolated provider sees only its own configured roots; `bundledSkillDir` adds a bundled root at rank 600.
 
 ### Mount and configure
 
@@ -76,7 +78,7 @@ The remaining `watch*` fields tune Chokidar behavior — polling, stability wind
 
 ### Change detection
 
-Existing roots are watched, so adding, renaming, or deleting a skill (or editing its frontmatter) triggers a catalog refresh for the next model step; edits below `references`, `scripts`, `assets`, and other bundle resources do not. The first-party `write` and `edit` tools invalidate the provider directly when their target could affect a watched skill, so the model observes its own filesystem mutation without waiting for the host watcher. External IDE, Git, and shell changes are picked up by the host watcher, and a root that does not exist yet is probed until it appears.
+Existing roots are watched, so adding, renaming, or deleting a skill (or editing its frontmatter) triggers a catalog refresh for the next model step; edits below `references`, `scripts`, `assets`, and other bundle resources do not. The first-party `write` and `edit` tools invalidate the provider directly when their target could affect a watched skill, so the model observes its own filesystem mutation without waiting for the host watcher; calls bound to a non-local execution host do not invalidate it, because their targets are that execution host's files. External IDE, Git, and shell changes are picked up by the host watcher, and a root that does not exist yet is probed until it appears.
 
 ### Observable success and failures
 
@@ -101,6 +103,7 @@ The provider is built on two separations. First, catalog versus body: discovery 
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Plugin entry, provider, root resolution, frontmatter parsing, watch manager |
+| [`src/discover.ts`](src/discover.ts) | Self-contained skill root discovery function and result schema shared by the local host and `ctx.execHosts.define()` |
 
 ### Discovery flow
 
@@ -148,6 +151,7 @@ These limits define when the provider is a poor fit or needs special operational
 - **I/O failures omit the whole root** — one unreadable skill also hides its readable siblings for that observation. Other roots remain available, so a lower-priority same-name skill can supply the description and loaded body. Discovery retries on each lookup and restores normal priority when the root recovers.
 - **Missing-root observation polls one path segment** — roots absent at startup use `fs.watchFile` at `watchPollIntervalMs` until Chokidar can attach, trading bounded detection latency for reliable creation detection across IDE, Git, and shell workflows.
 - **No body revision protocol** — a loaded body is ordinary retained tool history; later file edits affect later calls but neither rewrite old results nor announce that the body changed.
+- **A non-local execution host is read on every lookup** — the registry caches no catalog for an execution host, so each lookup of a selected host runs one batched discovery RPC to locate the project root and read both project skill roots and, while that host is the agent's only machine, its two home roots. Every skill file in those roots crosses the connection on each model step that reads skills, and a root that does not fit the remaining message limit of the execution host fails for that lookup, like any unreadable root.
 
 <a id="dev-note"></a>
 ### Dev Note

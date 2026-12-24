@@ -5,6 +5,8 @@ kind: "package-group"
 
 # ptc-runtime/ — PTC execution capability family
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 The `ptc-runtime/` group executes model programs against host-provided async functions. Node evaluates async function bodies, REPL statements or VM Scripts under the configured file policy. Async function bodies use fresh processes; REPL mode retains one process per explicit state owner; Script retention is optional through `scriptPersistence`. Memory ends with the process or owner. Failures return as results for callers to diagnose or present to the model.
@@ -32,10 +34,10 @@ These two packages together provide program execution; each README describes wha
 <a id="related-documentation"></a>
 ## Related documentation
 
-Start with the subsystem reference for the service contract, then the PTC mode design that consumes this capability and the capability-seam model it follows.
+Start with the subsystem reference for the service contract, then the PTC tool registry that consumes this capability and the capability-seam model it follows.
 
 - [PTC runtime subsystem reference](../../docs/subsystems/ptc-runtime.md) — request/result vocabulary, bindings, and the `ctx.ptcRuntime` Cordis surface.
-- [PTC mode Agent Note](../../.agents/notes/implemented/feature/2026-06-15-ptc.md) — how the tool registry presents `run_code` to the model.
+- [PTC tool registry](../core/tool-registry-ptc/README.md) — how the tool registry presents `run_code` to the model.
 - [Capability seams](../../docs/capability-seams.md) — the Service Definition / Service Provider / Consumer split this family follows.
 
 <a id="dev-note"></a>

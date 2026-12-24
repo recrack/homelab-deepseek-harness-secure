@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-host-directory-picker
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 The web GUI lets an operator choose a workspace directory with either an OS chooser or an in-app browser. Use the native option when the operator can reach the host display; use the browser option for remote clients or when directory listing and creation must stay in the app. Consumers receive the interaction kind and can present the matching workflow. Directory picking is limited to the GUI host and never affects the agent loop. The browser workflow exposes one directory tree at a time; multiple roots are unsupported.
@@ -51,7 +53,7 @@ The seam is built on one separation: the interaction shape a backend provides is
 
 ### The merge-extensible vocabulary
 
-`DirectoryPickerCapabilities` is a merge-extensible map keyed by capability kind, and `DirectoryPickerCapability` derives the union from it. A new backend declaration-merges its shape here (the entry's `kind` literal must equal its key) instead of editing this package. Each backend package also ships a browser entrypoint that registers the matching interaction in ui-workspace's directory-flow slots, so one composition row selects both the host capability and the client flow.
+`DirectoryPickerCapabilities` is a merge-extensible map keyed by capability kind, and `DirectoryPickerCapability` derives the union from it. A new backend declaration-merges its shape here (the entry's `kind` literal must equal its key) instead of editing this package. A backend package is the Host capability only; its browser interaction ships as a separate client package registering a Component Factory, which the browser half of the [adaptive picker](../directory-picker-auto/README.md) selects and renders into ui-workspace's directory-flow holes.
 
 ### Source map
 

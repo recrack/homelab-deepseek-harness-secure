@@ -1,4 +1,11 @@
-/** Stage the published documentation inside the published `dsh` package. */
+/**
+ * Compose the published documentation subset that a build stages inside the published `dsh` package.
+ *
+ * npm packages publish only files inside their own directory and the canonical documentation lives in
+ * the repository `docs/`, so a complete build (`pnpm run build` or `build:official`) writes the subset
+ * into the ignored `apps/cli/docs` and every later pack of the package publishes that build product
+ * ([decision](../.agents/notes/archived/process/2026-10-08-published-source-and-docs.md)).
+ */
 
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -10,9 +17,11 @@ import { docsPages } from '../website/docs.ts'
 /** Repository root, resolved from this script rather than the invoking directory. */
 const REPOSITORY_ROOT = fileURLToPath(new URL('..', import.meta.url))
 
-/** Directory whose contents are published, and the package directory that receives them. */
+/** Directory whose contents are published. */
 const DOCS_DIRECTORY = join(REPOSITORY_ROOT, 'docs')
-const STAGED_DIRECTORY = join(REPOSITORY_ROOT, 'apps', 'cli', 'docs')
+
+/** Package directory that receives the published subset, which the package's `files` select. */
+export const STAGED_DOCS_DIRECTORY = join(REPOSITORY_ROOT, 'apps', 'cli', 'docs')
 
 /** Generated migration records and the translation guidelines: maintainer material no reader in an installed package needs. */
 const EXCLUDED_DIRECTORIES = ['persistence-changes', 'i18n'] as const
@@ -47,10 +56,9 @@ export function publishedDocuments(): ReadonlySet<string> {
 /**
  * Replace a package's `docs` directory with the documentation a reader needs.
  *
- * The copy follows the working tree, so a pack publishes the `docs/` contents
- * the checkout holds rather than the committed tree. Runs from the `prepack`
- * lifecycle of `@deepseek-ai/dsh`, so packing the package and packing the
- * release set both publish the same files.
+ * The copy follows the working tree, so a tarball publishes the `docs/` contents
+ * the checkout holds rather than the committed tree. {@link stagePublishedDshDocs} runs it
+ * once per complete build.
  * @param source - Documentation root to copy; defaults to the repository `docs`.
  * @param destination - Package directory to replace; defaults to `apps/cli/docs`.
  * @param published - Source-relative Markdown paths to keep; defaults to the website manifest.
@@ -58,7 +66,7 @@ export function publishedDocuments(): ReadonlySet<string> {
  */
 export async function stageDshDocs(
   source: string = DOCS_DIRECTORY,
-  destination: string = STAGED_DIRECTORY,
+  destination: string = STAGED_DOCS_DIRECTORY,
   published: ReadonlySet<string> = publishedDocuments(),
 ): Promise<void> {
   await rm(destination, { recursive: true, force: true })
@@ -72,11 +80,12 @@ export async function stageDshDocs(
   await writeFile(join(destination, UPGRADE_GUIDE_INDEX), await upgradeGuideIndex(source, files))
 }
 
-/** One upgrade guide as the generated index lists it. */
+/** One upgrade guide pair as the generated index lists it. */
 interface IndexedGuide {
   readonly item: string
   readonly title: string
   readonly summary: string
+  readonly summaryZh: string
 }
 
 /**
@@ -84,7 +93,7 @@ interface IndexedGuide {
  * @param source - Documentation root holding the guides.
  * @param files - Staged source-relative paths.
  * @returns the index Markdown; without staged guides it holds only the preamble.
- * @throws When a guide lacks a `description` or level-one title.
+ * @throws When a guide lacks its Chinese counterpart, a `description`, or a level-one title.
  */
 async function upgradeGuideIndex(source: string, files: readonly string[]): Promise<string> {
   const versions = new Map<string, IndexedGuide[]>()
@@ -93,8 +102,9 @@ async function upgradeGuideIndex(source: string, files: readonly string[]): Prom
     if (match?.version === undefined || match.item === undefined) continue
     const { version, item } = match
     const english = await guideHeading(join(source, file))
+    const chinese = await guideHeading(join(source, file.replace(/\.md$/u, '.zh.md')))
     const guides = versions.get(version) ?? []
-    guides.push({ item, title: english.title, summary: english.description })
+    guides.push({ item, title: english.title, summary: english.description, summaryZh: chinese.description })
     versions.set(version, guides)
   }
   const cell = (text: string): string => text.replace(/\s+/gu, ' ').trim().replaceAll('|', '\\|')
@@ -103,12 +113,13 @@ async function upgradeGuideIndex(source: string, files: readonly string[]): Prom
     '',
     'Generated when `@deepseek-ai/dsh` is packed. A `v<T>` section lists what to change when upgrading from release vT to the release after it; vT is the release being left, not the target. Paths are relative to this file.',
     '',
+    '打包 `@deepseek-ai/dsh` 时生成。`v<T>` 一节列出从 vT 版本升级到其下一个版本时需要做的修改；vT 是升级前的版本，不是目标版本。路径相对于本文件。',
   ]
   for (const [version, guides] of [...versions].sort(([left], [right]) => rcompare(left, right))) {
-    lines.push('', `## v${version}`, '', '| Item | Summary | Guide |', '| --- | --- | --- |')
+    lines.push('', `## v${version}`, '', '| Item | Summary | 摘要 | English | 中文 |', '| --- | --- | --- | --- | --- |')
     for (const guide of guides) {
       const directory = `v${version}/${guide.item}`
-      lines.push(`| ${cell(guide.title)} | ${cell(guide.summary)} | [${directory}/guide.md](${directory}/guide.md) |`)
+      lines.push(`| ${cell(guide.title)} | ${cell(guide.summary)} | ${cell(guide.summaryZh)} | [${directory}/guide.md](${directory}/guide.md) | [${directory}/guide.zh.md](${directory}/guide.zh.md) |`)
     }
   }
   return `${lines.join('\n')}\n`
@@ -131,15 +142,6 @@ async function guideHeading(path: string): Promise<{ readonly description: strin
     throw new Error(`stage-dsh-docs: ${path} needs a frontmatter description and a level-one title`)
   }
   return { description: metadata.description, title }
-}
-
-/**
- * Remove a staged copy, so no pack leaves a stale tree for the next one.
- * @param destination - Package directory to remove; defaults to `apps/cli/docs`.
- * @returns Resolves after the directory is absent.
- */
-export async function cleanStagedDshDocs(destination: string = STAGED_DIRECTORY): Promise<void> {
-  await rm(destination, { recursive: true, force: true })
 }
 
 /**
@@ -176,7 +178,13 @@ function isUpgradeGuide(path: string): boolean {
   return path.startsWith(`${ALWAYS_PUBLISHED_DIRECTORY}/`)
 }
 
-if (import.meta.main) {
-  if (process.argv.includes('--clean')) await cleanStagedDshDocs()
-  else await stageDshDocs()
+/**
+ * Replace the staged documentation tree with the copy this build records.
+ * @param destination - Package directory to replace; defaults to `apps/cli/docs`.
+ * @returns Resolves after the destination holds the current subset.
+ */
+export async function stagePublishedDshDocs(destination: string = STAGED_DOCS_DIRECTORY): Promise<void> {
+  await stageDshDocs(DOCS_DIRECTORY, destination)
 }
+
+if (import.meta.main) await stagePublishedDshDocs()

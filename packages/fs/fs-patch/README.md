@@ -5,6 +5,8 @@ kind: "package-library"
 
 # dsh-fs-patch
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 Parse a complete Codex-style patch into ordered file operations with `parsePatch`, then apply update hunks to LF-normalized text with `applyHunks`. Both functions work on caller-supplied strings without filesystem access. Syntax errors throw with the original input line; matching returns new text or a structured failure.
@@ -90,7 +92,6 @@ The [parser](src/parse.ts) builds syntax records without a Session or provider d
 ## Further Exploration
 
 - [Filesystem package group](../README.md) — providers, policies, and file tools.
-- [Apply patch file editing](../../../.agents/notes/implemented/feature/2026-09-28-apply-patch-file-editing.md) — decision record.
 
 ## Known Limitations and Deferred Work
 

@@ -11,6 +11,7 @@ import LlmRuntime, {
   LlmAdapter,
   LlmError,
   type ProviderRequestId,
+  type ProviderTraceId,
   type ReasoningEffortId,
   resolveRetryPolicy,
   StreamChunk,
@@ -503,6 +504,7 @@ describe('LlmRuntime', () => {
       status: 429,
       providerRetryAfterMs: 1_500,
       requestId: brandString<ProviderRequestId>('req-7'),
+      traceId: brandString<ProviderTraceId>('trace-7'),
     })
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
@@ -524,6 +526,7 @@ describe('LlmRuntime', () => {
           status: 429,
           providerRetryAfterMs: 1_500,
           requestId: brandString<ProviderRequestId>('req-7'),
+          traceId: brandString<ProviderTraceId>('trace-7'),
         },
       },
     })
@@ -700,6 +703,22 @@ describe('LlmRuntime', () => {
     await expect(ctx.llm.listModels('catalog')).resolves.toEqual([{
       provider: 'catalog', id: 'fast', name: 'source mutated', description: 'Low latency', inputModalities: ['text'],
     }])
+  })
+
+  it('reports catalog membership only for listed models of registered providers', async () => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    ctx.llm.registerAdapter(['catalog'], new CatalogAdapter({ id: 'catalog', name: 'Catalog' }, [
+      { provider: 'catalog', id: 'fast', name: 'Fast' },
+    ]))
+    await expect(ctx.llm.isModelInCatalog('catalog', 'fast')).resolves.toBe(true)
+    await expect(ctx.llm.isModelInCatalog('catalog', 'unlisted')).resolves.toBe(false)
+    await expect(ctx.llm.isModelInCatalog('missing', 'fast')).resolves.toBe(false)
+    const failing = new CatalogAdapter({ id: 'failing', name: 'Failing' }, [])
+    const failure = new Error('catalog unavailable')
+    failing.listModels = () => Promise.reject(failure)
+    ctx.llm.registerAdapter(['failing'], failing)
+    await expect(ctx.llm.isModelInCatalog('failing', 'fast')).rejects.toBe(failure)
   })
 
   it('detaches advertised model badges, including their translations', async () => {
@@ -1469,6 +1488,57 @@ describe('LlmRuntime', () => {
     expect(chunks[0]).toMatchObject({ index: 99 })
   })
 
+  it.each([true, false])('lowers the output cap sent to the adapter when the context window leaves less room (frozen request: %s)', async (frozen) => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    const adapter = new RecordingAdapter(SCRIPT)
+    adapter.resolveModel = async (provider, model) => ({
+      provider,
+      id: model,
+      name: model,
+      context: { contextWindow: 4_000 },
+    })
+    ctx.llm.registerAdapter(['test-model'], adapter)
+    const request: GenerateOptions = {
+      provider: 'test-model',
+      model: 'm',
+      messages: [createUserMessage({ content: [{ type: 'text', text: 'x'.repeat(4_000) }], source: { kind: 'user' } })],
+      maxTokens: 3_000,
+    }
+    const options = frozen ? Object.freeze(request) : request
+
+    for await (const _chunk of ctx.llm.stream(options)) { /* drain */ }
+
+    expect(options.maxTokens).toBe(3_000)
+    expect(adapter.lastOptions?.maxTokens).toBeLessThan(3_000)
+    expect(adapter.lastOptions?.maxTokens).toBeGreaterThanOrEqual(1_024)
+    expect(Object.isFrozen(adapter.lastOptions)).toBe(frozen)
+  })
+
+  it.each([
+    { name: 'a request whose cap fits in the window', maxTokens: 1_000, contextWindow: 10_000 },
+    { name: 'a model without a declared context window', maxTokens: 3_000, contextWindow: undefined },
+    { name: 'a request without a cap', maxTokens: undefined, contextWindow: 4_000 },
+  ])('keeps the adapter request unchanged for $name', async ({ maxTokens, contextWindow }) => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    const adapter = new RecordingAdapter(SCRIPT)
+    adapter.resolveModel = async (provider, model) => ({
+      provider,
+      id: model,
+      name: model,
+      ...contextWindow === undefined ? {} : { context: { contextWindow } },
+    })
+    ctx.llm.registerAdapter(['test-model'], adapter)
+    const options: GenerateOptions = {
+      provider: 'test-model', model: 'm', messages: [], ...maxTokens === undefined ? {} : { maxTokens },
+    }
+
+    for await (const _chunk of ctx.llm.stream(options)) { /* drain */ }
+
+    expect(adapter.lastOptions).toBe(options)
+  })
+
   it('resolves the provider after llm/stream listeners have had a chance to route it', async () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
@@ -1606,6 +1676,8 @@ describe('LlmRuntime', () => {
     expect(() => new LlmError(1 as never, 'RATE_LIMIT')).toThrow(/message/)
     expect(() => new LlmError('busy', 1 as never)).toThrow(/code/)
     expect(() => new LlmError('busy', 'RATE_LIMIT', { requestId: 1 as never })).toThrow(/requestId/)
+    expect(() => new LlmError('busy', 'RATE_LIMIT', { traceId: brandString<ProviderTraceId>('') })).toThrow(/traceId/)
+    expect(() => new LlmError('busy', 'RATE_LIMIT', { traceId: 1 as never })).toThrow(/traceId/)
   })
 
   it('LlmError extends the shared HarnessError base', async () => {
@@ -1717,12 +1789,16 @@ it('delegates image coordinate projections and preserves images for adapters wit
   try {
     const image = { attachmentId: brandString<AttachmentId>('sha256:' + 'a'.repeat(64)), mediaType: 'image/png' as const, bytes: 200, width: 640, height: 480 }
     ctx.llm.registerAdapter(['identity'], new ScriptedAdapter([]))
-    expect(ctx.llm.imageRequestTarget('identity', 'vision', image)).toEqual({ width: 640, height: 480, maxBytes: 200 })
+    expect(ctx.llm.imageRequestTarget('identity', 'vision', image)).toEqual({
+      width: 640, height: 480, maxImageBytes: 200, imageTargetBytes: 200,
+    })
     class ResizingAdapter extends ScriptedAdapter {
-      override imageRequestTarget() { return { width: 320, height: 240, maxBytes: 100 } }
+      override imageRequestTarget() { return { width: 320, height: 240, maxImageBytes: 100, imageTargetBytes: 100 } }
     }
     ctx.llm.registerAdapter(['resized'], new ResizingAdapter([]))
-    expect(ctx.llm.imageRequestTarget('resized', 'vision', image)).toEqual({ width: 320, height: 240, maxBytes: 100 })
+    expect(ctx.llm.imageRequestTarget('resized', 'vision', image)).toEqual({
+      width: 320, height: 240, maxImageBytes: 100, imageTargetBytes: 100,
+    })
     expect(() => ctx.llm.imageRequestTarget('absent', 'vision', image)).toThrow()
   } finally { await ctx.fiber.dispose() }
 })

@@ -42,6 +42,20 @@ export function repositorySettings(overrides: Record<string, unknown> = {}): Rec
   }
 }
 
+/** One pull request node as a brief query returns it. */
+export function briefNode(number: number, overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    url: `https://github.com/octo/demo/pull/${number}`,
+    title: `Change ${number}`,
+    state: 'OPEN',
+    isDraft: false,
+    mergeable: 'MERGEABLE',
+    reviewDecision: null,
+    commits: { nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS' } } }] },
+    ...overrides,
+  }
+}
+
 /** A pull request node with the fields the snapshot query selects. */
 export function pullRequestNode(number: number, overrides: Record<string, unknown> = {}, contexts: unknown[] = [], rollupState: string | null = 'SUCCESS'): Record<string, unknown> {
   return {
@@ -64,7 +78,14 @@ export function pullRequestNode(number: number, overrides: Record<string, unknow
     mergeStateStatus: 'CLEAN',
     reviewDecision: null,
     viewerCanUpdateBranch: false,
+    viewerCanUpdate: false,
+    viewerCanClose: false,
+    viewerCanReopen: false,
     canBeRebased: false,
+    viewerCanEnableAutoMerge: false,
+    viewerCanDisableAutoMerge: false,
+    isMergeQueueEnabled: false,
+    autoMergeRequest: null,
     reviewThreads: threadPage([true, false, false]),
     reviewRequests: { totalCount: 0, nodes: [] },
     latestReviews: { totalCount: 0, nodes: [] },
@@ -93,4 +114,32 @@ export interface ThreadPage {
 /** One review thread connection page with the threads' resolution, followed by the page after `next` when it is a cursor. */
 export function threadPage(resolved: readonly boolean[], next: string | null = null): ThreadPage {
   return { pageInfo: { hasNextPage: next !== null, endCursor: next }, nodes: resolved.map(isResolved => ({ isResolved })) }
+}
+
+/** One `gh` run: its arguments and what it received on standard input. */
+export interface GhCall {
+  readonly args: readonly string[]
+  readonly input: string | undefined
+}
+
+/** One GraphQL request: its host, document, and variables. */
+export interface GraphqlRequest {
+  readonly host: string
+  readonly query: string
+  readonly variables: Readonly<Record<string, unknown>>
+}
+
+/** The arguments of a `gh api graphql` run that reads its request from standard input. */
+export function graphqlArgs(host: string): string[] {
+  return ['api', 'graphql', '--hostname', host, '--input', '-']
+}
+
+/** The document of the GraphQL request a `gh` run received on standard input; empty for a run without one. */
+export function queryOf(input: string | undefined): string {
+  return requestOf(input).query
+}
+
+/** The document and variables a `gh` run received on standard input; an empty document for a run without one. */
+export function requestOf(input: string | undefined): Omit<GraphqlRequest, 'host'> {
+  return input === undefined ? { query: '', variables: {} } : JSON.parse(input) as Omit<GraphqlRequest, 'host'>
 }

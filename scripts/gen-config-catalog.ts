@@ -12,11 +12,23 @@ import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import ts from 'typescript'
 import { LINK_MAP } from './gen-cordis-catalog.ts'
 import { parseJsDoc, pointer, rawJsDoc } from './jsdoc.ts'
-import { renderGeneratedRegion } from './translation-pairing.ts'
+import { rewriteTranslationLinkLocales } from './translation-links.ts'
+import {
+  computeTranslationPairingRecord,
+  renderTranslationPairingRecord,
+  translationPairPaths,
+} from './translation-pairing-record.ts'
+import {
+  languageSwitcherTargets,
+  parseTranslationPairingManifest,
+  renderGeneratedRegion,
+  translationPairSourcePredicate,
+} from './translation-pairing.ts'
 import { githubSlug } from './verify-md-links.ts'
+import { resolveLocal } from './verify-package-dependencies.ts'
 
 const root = resolve(import.meta.dirname, '..')
-const OUTPUT = 'docs/config-catalog.md'
+const PATHS = translationPairPaths('docs/config-catalog.md')
 
 /** The fenced-block info string for pasted config declarations (skipped by
  * doc-typecheck, since a lone declaration referencing imports is not
@@ -50,7 +62,7 @@ interface TypeRef {
 interface Paste {
   /** Full source text: leading JSDoc (when present) through the closing token. */
   text: string
-  /** Source pointer `packages/…/file.ts:line` of the declaration. */
+  /** Repository-relative source file of the declaration. */
   source: string
 }
 
@@ -60,7 +72,7 @@ export interface CatalogEntry {
   pkg: string
   /** Repo-relative package dir, e.g. `packages/core/agent-loop`. */
   dir: string
-  /** Repo-relative entry file, `<dir>/src/index.ts`. */
+  /** Repo-relative entry file that `./src/index.js` resolves to from `<dir>`, such as `<dir>/src/index.ts`. */
   entry: string
   kind: Kind
   /** Service keys the plugin `inject`s (empty when none declared). */
@@ -751,12 +763,18 @@ export function collectConfigCatalog(scanRoot: string = root): CatalogEntry[] {
   const world: World = { scanRoot, cache, pkgDirByName, pkgExportsByName }
 
   for (const { dir, pkg } of manifests) {
-    const entryRel = `${dir}/src/index.ts`
+    // The entry is the source of the built `lib/index.js`, resolved like a local `./src/index.js` import.
+    const entryPath = resolveLocal(resolve(scanRoot, dir, 'package.json'), './src/index.js')
+    if (entryPath === undefined) {
+      violations.push(`${pkg}: entry ${dir}/src/index.js has no source module.`)
+      continue
+    }
+    const entryRel = relative(scanRoot, entryPath).split(sep).join('/')
     let ctx: FileCtx
     try {
-      ctx = loadFile(resolve(scanRoot, entryRel), entryRel, cache)
+      ctx = loadFile(entryPath, entryRel, cache)
     } catch {
-      // A package without src/index.ts cannot be classified — that is the
+      // A package without a readable entry cannot be classified — that is the
       // violation itself; nothing else in this loop body can run without it.
       violations.push(`${pkg}: entry ${entryRel} is missing or unreadable.`)
       continue
@@ -853,7 +871,7 @@ export function collectConfigCatalog(scanRoot: string = root): CatalogEntry[] {
         continue
       }
       pastedDeclByName.set(name, declKey)
-      pastes.push({ text: pasteText(resolved.ctx, resolved.decl), source: declKey })
+      pastes.push({ text: pasteText(resolved.ctx, resolved.decl), source: resolved.ctx.rel })
       checkMemberDocs(resolved.ctx, resolved.decl, violations)
       const names = new Set<string>()
       collectTypeNames(resolved.decl, names)
@@ -898,7 +916,7 @@ export function collectConfigCatalog(scanRoot: string = root): CatalogEntry[] {
     }
     const allKeys = foldComposed(entry)
     const mainPaste = entry.pastes?.[0]
-    const mainFile = mainPaste?.source.split(':')[0]
+    const mainFile = mainPaste?.source
     const mainCtx = mainFile !== undefined ? cache.get(resolve(scanRoot, mainFile)) : undefined
     const mainDecl = mainCtx && entry.configTypeName !== undefined ? findTypeDecl(mainCtx, entry.configTypeName) : null
     if (!mainCtx || !mainDecl) {
@@ -951,7 +969,7 @@ const TEXT: Record<Locale, {
     switcher: [],
     intro: [
       'Every `config:` block a `cordis.yml` entry can set: for each loadable harness package, the verbatim config declaration (JSDoc included) its `apply` function or service constructor receives, with every referenced type pasted alongside (package-local types) or linked (everything else). The paste is the plugin\'s full declared config type — a field the runtime schema deliberately excludes is a runtime-only seam (its own JSDoc says so) and is not settable from `cordis.yml`. This is the **deployment**-axis reference — the wiring a plugin author works against is the generated Cordis API region on each [subsystem page](subsystems/core.md), the model-facing tool schemas are the [tool catalog](tool-catalog.md), and [subsystems/](subsystems/core.md) documents the types these declarations reference.',
-      'This English reference is GENERATED from source (`scripts/gen-config-catalog.ts`) and verified fresh by `pnpm run verify-config-catalog` (part of `doc-sync`) — do not edit it by hand. Declaration blocks use a `ts config-catalog` fence (skipped by doc-typecheck, since a lone declaration referencing imports is not standalone-compilable). The generator also cross-checks the runtime schemastery schema against the pasted declaration — every schema-validated key, nested keys included, must be locatable on the declared config type — so the paste cannot hide a loader-accepted field.',
+      'Both language versions of this file are GENERATED from source (`scripts/gen-config-catalog.ts`) and verified fresh by `pnpm run verify-config-catalog` (part of `doc-sync`) — do not edit them by hand. Declaration blocks use a `ts config-catalog` fence (skipped by doc-typecheck, since a lone declaration referencing imports is not standalone-compilable). The generator also cross-checks the runtime schemastery schema against the pasted declaration — every schema-validated key, nested keys included, must be locatable on the declared config type — so the paste cannot hide a loader-accepted field.',
       'Each package entry labels its data with three identifiers: `inject` lists the service keys the plugin injects, so its `cordis.yml` tree must also load providers for those services; `refs` lists the referenced types that are not pasted here; `source` links the file that declares the config. Scope is the harness tier (`packages/`); the vendored cordis plugins a config tree may also load (the console logger, …) are pinned upstream source ([vendoring policy](../vendor/README.md)) and not catalogued here.',
     ],
     noConfig: [
@@ -960,7 +978,7 @@ const TEXT: Record<Locale, {
     ],
     seam: [
       '## Seam packages (not directly loadable)',
-      'Abstract service classes — a deployment loads a concrete implementation package instead ([capability seams](../.agents/notes/implemented/architecture/2026-06-13-capability-seams.md)).',
+      'Abstract service classes — a deployment loads a concrete implementation package instead ([capability seams](glossary.md#capability-seam)).',
     ],
     library: [
       '## Library packages (no plugin entry)',
@@ -985,7 +1003,7 @@ const TEXT: Record<Locale, {
     ],
     seam: [
       '## Seam 包（不可直接加载）',
-      '抽象服务类——部署时应改为加载具体的实现包（参见[能力 seam](../.agents/notes/implemented/architecture/2026-06-13-capability-seams.md)）。',
+      '抽象服务类——部署时应改为加载具体的实现包（参见[能力 seam](glossary.zh.md#capability-seam)）。',
     ],
     library: [
       '## 库包（无插件入口）',
@@ -998,11 +1016,11 @@ function codeList(values: readonly string[]): string {
   return values.map(value => `\`${value}\``).join(' · ')
 }
 
-function sourceLink(source: string): string {
-  return `[\`${source}\`](../${source.split(':')[0]})`
+function sourceLink(file: string): string {
+  return `[\`${file}\`](../${file})`
 }
 
-/** Render one configurable plugin as a generated region. */
+/** Render one configurable plugin as a generated region shared by both languages. */
 function renderConfigEntry(entry: CatalogEntry, byName: Map<string, CatalogEntry>): string {
   const fields = [
     ...(entry.inject.length > 0 ? [`- \`inject\`: ${codeList(entry.inject)}`] : []),
@@ -1062,16 +1080,32 @@ export function render(entries: CatalogEntry[], locale: Locale = 'en'): string {
 }
 
 /**
- * Compute the English catalog output.
- * @param scanRoot - Repository root containing package manifests and sources.
- * @returns The repository-relative output path and exact generated content.
+ * Compute both language versions and their consistency record.
+ * @param scanRoot - Repository root used to resolve paired-document links.
+ * @returns Repository-relative output paths and exact generated content.
  */
 export function computeConfigCatalogOutputs(scanRoot: string = root): ReadonlyMap<string, string> {
-  const entries = collectConfigCatalog(scanRoot)
-  return new Map([[OUTPUT, render(entries, 'en')]])
+  const entries = collectConfigCatalog()
+  const context = {
+    repoRoot: scanRoot,
+    isTranslationPairSource: translationPairSourcePredicate(parseTranslationPairingManifest(
+      readFileSync(resolve(scanRoot, 'scripts/translation-pairing.manifest.json'), 'utf8'),
+    )),
+  }
+  const en = render(entries, 'en')
+  const zh = rewriteTranslationLinkLocales(
+    render(entries, 'zh'),
+    { ...context, sourcePath: PATHS.zh },
+    languageSwitcherTargets(PATHS.source),
+  ).content
+  return new Map([
+    [PATHS.source, en],
+    [PATHS.zh, zh],
+    [PATHS.meta, renderTranslationPairingRecord(PATHS, computeTranslationPairingRecord(PATHS, en, zh, context))],
+  ])
 }
 
-/** CLI entry: default writes the catalog, `--check` fails if the
+/** CLI entry: default writes the catalog pair and record, `--check` fails if any
  * committed copy is stale. Guarded behind an entry-point check so importing this
  * module for tests neither regenerates the committed files nor calls process.exit. */
 function main(): void {

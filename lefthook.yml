@@ -4,6 +4,12 @@
 
 pre-commit:
   jobs:
+    - name: translation pairing (staged records)
+      glob: '*.i18n.yaml'
+      exclude:
+        - '.agents/notes/archived/**'
+      run: node_modules/.bin/tsx scripts/verify-translation-pairing.ts --cached {staged_files}
+
     - name: archived agent notes
       glob: '.agents/notes/archived/**'
       run: node_modules/.bin/tsx scripts/verify-archived-agent-notes.ts
@@ -12,6 +18,7 @@ pre-commit:
       glob: '*.{ts,tsx,mts,cts,mjs}'
       exclude:
         - 'vendor/*/src/**'
+        - 'vendor/im/*/src/**'
       run: node_modules/.bin/tsx scripts/run-oxlint.ts --config .oxlintrc.staged.json --fix --no-error-on-unmatched-pattern {staged_files}
       stage_fixed: true
 
@@ -27,6 +34,12 @@ pre-commit:
 
 pre-merge-commit:
   jobs:
+    - name: translation pairing (staged records)
+      glob: '*.i18n.yaml'
+      exclude:
+        - '.agents/notes/archived/**'
+      run: node_modules/.bin/tsx scripts/verify-translation-pairing.ts --cached {staged_files}
+
     - name: archived agent notes
       glob: '.agents/notes/archived/**'
       run: node_modules/.bin/tsx scripts/verify-archived-agent-notes.ts

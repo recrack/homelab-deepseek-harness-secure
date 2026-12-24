@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-command-feedback
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 `dsh-command-feedback` lets a user tell the harness what they think of a session. Typing `/feedback` plus a remark records it and acknowledges the session and anonymous user ids; the Web feedback dialog records a category and an optional description through the `sessionFeedback` Host Remote. Recording is immediate and never starts model work: the model neither sees the remark nor is interrupted by it. The package also owns the fixed category taxonomy every feedback surface files under. It ships with the standard `dsh` base and needs no configuration; headless, ACP, and JSON-RPC entry points provide no slash commands.
@@ -59,7 +61,7 @@ Feedback does not have to come from the slash command or the dialog: any UI, hoo
 
 ```yaml
 - id: session
-  name: '@deepseek-ai/dsh-session'
+  name: '@deepseek-ai/dsh-session-store'
 - id: commands
   name: '@deepseek-ai/dsh-commands'
 - id: command-feedback

@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-spill-policy
 
+English | [中文](README.zh.md)
+
 ## Summary
 
 Keep oversized text and image results within a shared estimated token budget. The model receives ordered head/tail content and a path to the complete result. Images remain in attachment storage; the result file records their readable paths. Omitting `maxInlineTokens` disables retention, and recovery failures leave the original content visible.
@@ -113,7 +115,7 @@ Read these pages when the package-level contract is not enough.
 - [Spill storage service](../spill/README.md) — the `saveText` contract behind the policy's replacement.
 - [dsh-spill-local](../spill-local/README.md) — the local backend that stores the spilled text.
 - [Token meter](../../llm/token-meter/README.md) — shared text estimates and route image accounting.
-- [Tool output spill decision](../../../.agents/notes/implemented/architecture/2026-07-08-tool-output-spill-files.md) — the capability boundary and design rationale.
+- [Spill subsystem](../../../docs/subsystems/spill.md) — the shared vocabulary, ownership, and backend relationships.
 
 -----
 

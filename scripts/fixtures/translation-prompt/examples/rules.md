@@ -1,6 +1,8 @@
 # Pairing rules
 
-These rules govern explicitly requested Chinese translations.
+English | [中文](rules.zh.md)
+
+These rules govern the Chinese counterpart of every documentation pair.
 
 ## Priority levels
 

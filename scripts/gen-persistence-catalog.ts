@@ -16,7 +16,7 @@ import {
 } from './persistence-catalog-source.ts'
 import { extractPersistenceSchema } from './persistence-schema.ts'
 import { persistenceCatalogText, type PersistenceCatalogLocale } from './persistence-catalog-text.ts'
-import { renderPersistenceDocument, type PersistenceArtifact } from './persistence-artifacts.ts'
+import { renderPersistencePair, type PersistenceArtifact } from './persistence-artifacts.ts'
 import { collectPluginRecords, type PluginRecordEntry } from './plugin-record-catalog.ts'
 
 export { annotateSurface, collectEventEnvelopeTypes, collectLogEvents, collectSurfaceEventTypes } from './persistence-catalog-source.ts'
@@ -67,7 +67,9 @@ function typeLinks(payload: string, locale: PersistenceCatalogLocale): string {
   }
   if (seen.size === 0) return ''
   const links = Object.entries(LINK_MAP).filter(([name]) => seen.has(name)).sort(([left], [right]) => left.localeCompare(right))
-    .map(([name, path]) => `[${name}](${path})`)
+    .map(([name, path]) => {
+      return `[${name}](${locale === 'zh' ? path.replace(/\.md$/u, '.zh.md') : path})`
+    })
   return `${persistenceCatalogText[locale].types}${links.join(' · ')}`
 }
 
@@ -78,7 +80,7 @@ function renderEvent(e: AnnotatedLogEventEntry, locale: PersistenceCatalogLocale
   out.push('```' + FENCE, e.declaration, '```', '')
   const links = typeLinks(e.payload, locale)
   if (links) out.push(links, '')
-  out.push(`${persistenceCatalogText[locale].source}[\`${e.source}\`](../${e.source.split(':')[0]})`, '')
+  out.push(`${persistenceCatalogText[locale].source}[\`${e.source}\`](../${e.source})`, '')
   return out
 }
 
@@ -92,7 +94,7 @@ function recordCode(value: string): string {
  * Render the standalone current-source plugin record catalog without expanding payload types.
  * @param records - validated experimental package record declarations.
  * @param locale - language of the page's headings and explanatory prose.
- * @returns the complete Markdown page and main catalog link.
+ * @returns the complete Markdown page, including its language switcher and main catalog link.
  */
 export function renderPluginRecordCatalog(records: readonly PluginRecordEntry[], locale: PersistenceCatalogLocale = 'en'): string {
   const text = persistenceCatalogText[locale]
@@ -102,7 +104,10 @@ export function renderPluginRecordCatalog(records: readonly PluginRecordEntry[],
     '',
     `# ${text.pluginRecords}`,
     '',
-    ...(locale === 'zh' ? ['[English](experimental-persistence-catalog.md) | 中文', ''] : []),
+    locale === 'en'
+      ? 'English | [中文](experimental-persistence-catalog.zh.md)'
+      : '[English](experimental-persistence-catalog.md) | 中文',
+    '',
     text.pluginRecordsIntro,
     '',
     text.pluginRecordsGeneration,
@@ -149,7 +154,7 @@ export function render(
     envelopeTypes.map(entry => entry.declaration).join('\n\n'),
     '```',
     '',
-    `${text.sources}${envelopeTypes.map(entry => `[\`${entry.source}\`](../${entry.source.split(':')[0]})`).join(' · ')}`,
+    `${text.sources}${[...new Set(envelopeTypes.map(entry => entry.source))].map(file => `[\`${file}\`](../${file})`).join(' · ')}`,
     '',
     `## ${text.events}`,
     '',
@@ -210,15 +215,15 @@ export function renderKnownEventTypes(events: AnnotatedLogEventEntry[]): string 
  * Render the complete generated persistence reference from one extracted inventory.
  * @param scanRoot - checkout whose source event declarations supply JSDoc.
  * @param schema - already extracted source schemas; shared with record validation.
- * @returns English catalogs, runtime event names, and machine schemas.
+ * @returns both catalog pairs and their metadata, runtime names and machine schemas.
  */
 export function persistenceCatalogArtifacts(scanRoot: string, schema: PersistenceSchemaInventory): PersistenceArtifact[] {
   const events = annotateSurface(collectLogEvents(scanRoot), collectSurfaceEventTypes(scanRoot))
   const envelope = collectEventEnvelopeTypes(scanRoot)
   const pluginRecords = collectPluginRecords(scanRoot)
   return [
-    ...renderPersistenceDocument(OUT, render(events, envelope, schema)),
-    ...renderPersistenceDocument(OUT_PLUGIN_RECORDS, renderPluginRecordCatalog(pluginRecords)),
+    ...renderPersistencePair(scanRoot, OUT, render(events, envelope, schema), render(events, envelope, schema, 'zh')),
+    ...renderPersistencePair(scanRoot, OUT_PLUGIN_RECORDS, renderPluginRecordCatalog(pluginRecords), renderPluginRecordCatalog(pluginRecords, 'zh')),
     { path: OUT_RUNTIME_TYPES, content: renderKnownEventTypes(events) },
     { path: OUT_SCHEMA, content: encodePersistenceSnapshot(schema) },
   ]

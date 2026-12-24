@@ -2,6 +2,8 @@
 
 Status: implemented
 
+English | [中文](2026-10-29-team-task-only-projection.zh.md)
+
 ## Problem
 
 The Team projection retained historical member, message, and delivery collections after subagent discovery and messaging replaced their runtime consumers. Its retired lifecycle and mailbox validators could still fail the current task board, while checkpoints retained message bodies with no current reader.
@@ -12,7 +14,7 @@ Project only tasks, saved mode, and their recovery metadata. Ignore `team/member
 
 Checkpoint version 7 invalidates prior state, including failures caused by retired records. The registry rebuilds from the unchanged Session log. Historical event declarations, format migrations, message sources, and attachment export remain supported; no Session format bump or log conversion is needed.
 
-This partially supersedes the projection and mailbox-validation decisions in [Agent Teams](../feature/2026-08-05-agent-teams.md). The [subagent identity](../architecture/2026-10-15-agent-teams-as-subagents.md) and [inbox-only wait](2026-10-29-inbox-only-agent-wait.md) decisions remain active, as do task durability and shared-checkout semantics.
+The [original Agent Teams design](../../archived/feature/2026-08-05-agent-teams.md) also projected membership and validated mailboxes. The [current team service](../../../../packages/team/agent-team/README.md) keeps task durability and shared-checkout semantics. [Subagent controls](../../../../packages/subagent/tool-subagent-control/README.md) own inbox waits.
 
 ## Alternatives considered
 

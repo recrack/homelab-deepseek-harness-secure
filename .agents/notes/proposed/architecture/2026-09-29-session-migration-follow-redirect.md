@@ -2,6 +2,8 @@
 
 Status: proposed
 
+English | [中文](2026-09-29-session-migration-follow-redirect.zh.md)
+
 ## Problem
 
 Opening historical Sessions can wait for lengthy format conversion. Ordinary loading cannot explain the current phase or show migration failure; placing progress inside history events would contaminate the model log and change journal sequence semantics.
@@ -14,7 +16,7 @@ The Session object layer owns redirection, waiting, failure, and reopening. Reac
 
 The actual persistence preparation owner retains migration ownership; multiple waiters share work and late joiners receive current state immediately. Closing one view releases only its waiter. Started durable publication retains its run-to-settlement policy. Progress enters neither the Session log nor `session.control` for this flow.
 
-Create/adopt and full-text search keep automatic processing; fork and catalog reads use the [migration prerequisite](../../implemented/architecture/2026-09-29-explicit-session-history-preparation.md).
+Create/adopt and full-text search keep automatic processing; fork and catalog reads use the [migration prerequisite](../../../../docs/subsystems/persistence.md).
 
 ### Completion milestone remains open
 
